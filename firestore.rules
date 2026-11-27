@@ -37,12 +37,16 @@ service cloud.firestore {
       return isOwnerEmail() || (isVerifiedSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
-    // Entity Validators
+    function isStaffAdministrator() {
+      return isVerifiedSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'staff administrator';
+    }
+
+    // Entity Validators - CHANGED: Email + Password + Role only
     function isValidAdminUser(data, uid) {
-      return data.keys().hasAll(['uid', 'email', 'addedBy', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt']) &&
-        data.uid is string && data.uid == uid && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+      return data.keys().hasAll(['email', 'role', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'role', 'addedBy', 'createdAt']) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role is string && data.role == 'staff administrator' &&
         data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
         data.createdAt is timestamp;
     }
@@ -139,7 +143,7 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // 1. Admins Registry
+    // 1. Admins Registry - Email + Password + Role = staff administrator only
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerifiedSignedIn() && (request.auth.uid == uid || isOwnerEmail());
       allow list: if isOwnerEmail();
@@ -148,7 +152,7 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isOwnerEmail();
     }
 
-    // 2. Staff Security Credentials (Hashed Secondary Passcode & Recovery Codes)
+    // 2. Staff Security Credentials
     match /staff_security/{docId} {
       allow get: if isValidId(docId) && isAdmin();
       allow list: if false;
@@ -159,7 +163,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Vehicles Catalog (Public non-PII browse, Admin-only writes)
+    // 3. Vehicles Catalog
     match /vehicles/{vehicleId} {
       allow get: if isValidId(vehicleId);
       allow list: if resource.data.status in ['Available', 'Reserved', 'Sold'];
@@ -173,7 +177,7 @@ service cloud.firestore {
       allow delete: if isValidId(vehicleId) && isAdmin();
     }
 
-    // 4. Shipments (Public exact-code tracking without PII; Admin manages all; Guest booking creates paired Pending Approval shipment atomically)
+    // 4. Shipments
     match /shipments/{trackingNumber} {
       allow get: if isValidId(trackingNumber);
       allow list: if isAdmin();
@@ -199,7 +203,7 @@ service cloud.firestore {
       allow delete: if isValidId(trackingNumber) && isAdmin();
     }
 
-    // 5. Quotes (Strict PII isolation; public/customer create enters strictly as Pending Approval)
+    // 5. Quotes
     match /quotes/{quoteRef} {
       allow get: if isValidId(quoteRef) && (isAdmin() || (isVerifiedSignedIn() && existing().authorUid == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedSignedIn() && resource.data.authorUid == request.auth.uid);
@@ -219,7 +223,7 @@ service cloud.firestore {
       allow delete: if isValidId(quoteRef) && isAdmin();
     }
 
-    // 6. Bookings (Strict PII isolation; customer create enters strictly as Pending Approval with atomic shipment)
+    // 6. Bookings
     match /bookings/{bookingRef} {
       allow get: if isValidId(bookingRef) && (isAdmin() || (isVerifiedSignedIn() && existing().authorUid == request.auth.uid));
       allow list: if isAdmin() || (isVerifiedSignedIn() && resource.data.authorUid == request.auth.uid);
