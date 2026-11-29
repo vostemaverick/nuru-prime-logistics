@@ -5,11 +5,9 @@ import {
   getDoc,
   getDocs,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -27,8 +25,6 @@ import type {
   Shipment,
   ShipmentStatus,
   StaffSecurityDoc,
-  Vehicle,
-  VehicleStatus,
 } from '../types.ts';
 
 export const WHATSAPP_NUMBER = '254116216899';
@@ -96,59 +92,9 @@ export const DEFAULT_SHIPMENTS: Shipment[] = [
   },
 ];
 
-export const DEFAULT_VEHICLES: Vehicle[] = [
-  {
-    id: 'veh-rav4-2019',
-    make: 'Toyota',
-    model: 'RAV4 Hybrid',
-    year: '2019',
-    price: '3650000',
-    mileage: '54000',
-    status: 'Available',
-    image: 'https://images.unsplash.com/photo-1568844293986-8d0400bd4745?w=800&q=80',
-    description: 'Clean unit with verified inspection report, full service history, and duty-paid Nairobi clearance.',
-  },
-  {
-    id: 'veh-forester-2018',
-    make: 'Subaru',
-    model: 'Forester XT',
-    year: '2018',
-    price: '2850000',
-    mileage: '68000',
-    status: 'Available',
-    image: 'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?w=800&q=80',
-    description: 'AWD SUV ideal for upcountry and highway travel. Available for immediate viewing in Nairobi.',
-  },
-  {
-    id: 'veh-cx5-2020',
-    make: 'Mazda',
-    model: 'CX-5 Touring',
-    year: '2020',
-    price: '3200000',
-    mileage: '42000',
-    status: 'Reserved',
-    image: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=800&q=80',
-    description: 'Sourced directly via our import desk with full port clearance and inspection verification.',
-  },
-];
-
 export function cleanStr(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
-}
-
-export function safeImageUrl(value: unknown): string {
-  const raw = cleanStr(value, 500);
-  if (!raw) return '';
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-      return parsed.toString();
-    }
-  } catch {
-    return '';
-  }
-  return '';
 }
 
 export function formatWaPhone(phone: string): string {
@@ -178,6 +124,50 @@ function generateCode(prefix: string): string {
   return `${prefix}${num}`;
 }
 
+export function getFirestoreTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+  if (ts instanceof Date) return ts.getTime();
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === 'object') {
+    const obj = ts as { toMillis?: () => number; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      try {
+        return obj.toMillis();
+      } catch {
+        return 0;
+      }
+    }
+    if (typeof obj.seconds === 'number') {
+      const ns = typeof obj.nanoseconds === 'number' ? obj.nanoseconds : 0;
+      return obj.seconds * 1000 + Math.floor(ns / 1_000_000);
+    }
+  }
+  return 0;
+}
+
+export function formatSubmissionTime(ts: unknown, fallback?: unknown): string {
+  const ms = getFirestoreTimestampMs(ts) || getFirestoreTimestampMs(fallback);
+  if (!ms) return 'Just now';
+  try {
+    return (
+      new Date(ms).toLocaleString('en-KE', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }) + ' EAT'
+    );
+  } catch {
+    return new Date(ms).toISOString();
+  }
+}
+
 export function buildCustomerQuoteWhatsAppUrl(q: QuoteRecord): string {
   const waText = [
     `Hi ${q.name}, regarding your Nuru Logistics quote request (${q.quoteRef}) for ${q.service}:`,
@@ -187,6 +177,15 @@ export function buildCustomerQuoteWhatsAppUrl(q: QuoteRecord): string {
     .filter(Boolean)
     .join(' ');
   return `https://wa.me/${formatWaPhone(q.phone)}?text=${encodeURIComponent(waText)}`;
+}
+
+export function buildCustomerBookingWhatsAppUrl(b: BookingRecord): string {
+  const waText = [
+    `Hi ${b.name}, regarding your Nuru Logistics pickup booking (${b.bookingRef} / Tracking: ${b.trackingNumber}) for ${b.service}:`,
+    `Route: ${b.pickup} → ${b.delivery} on ${b.date} at ${b.time}.`,
+    `Current status: ${b.status}.`,
+  ].join(' ');
+  return `https://wa.me/${formatWaPhone(b.phone)}?text=${encodeURIComponent(waText)}`;
 }
 
 /* ---------- Quote Calculator ---------- */
@@ -284,31 +283,6 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
 
 export async function seedInitialCatalogForAdmin(): Promise<void> {
   try {
-    const vehQuery = query(
-      collection(db, 'vehicles'),
-      where('status', 'in', ['Available', 'Reserved', 'Sold'])
-    );
-    const vehSnap = await getDocs(vehQuery);
-    if (vehSnap.empty) {
-      const batch = writeBatch(db);
-      for (const v of DEFAULT_VEHICLES) {
-        batch.set(doc(db, 'vehicles', v.id), {
-          id: v.id,
-          make: v.make,
-          model: v.model,
-          year: v.year,
-          price: v.price,
-          mileage: v.mileage,
-          status: v.status,
-          image: v.image,
-          description: v.description,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    }
-
     for (const s of DEFAULT_SHIPMENTS) {
       const ref = doc(db, 'shipments', s.trackingNumber);
       const existing = await getDoc(ref);
@@ -333,111 +307,7 @@ export async function seedInitialCatalogForAdmin(): Promise<void> {
       }
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'vehicles|shipments');
-  }
-}
-
-/* ---------- Vehicles Subscription & CRUD ---------- */
-export function subscribeToVehicles(
-  onData: (vehicles: Vehicle[]) => void,
-  onError: (err: Error) => void
-): Unsubscribe {
-  const path = 'vehicles';
-  const q = query(
-    collection(db, path),
-    where('status', 'in', ['Available', 'Reserved', 'Sold'])
-  );
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const list: Vehicle[] = snapshot.docs.map((d) => d.data() as Vehicle);
-      onData(list);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped as Error);
-      }
-    }
-  );
-}
-
-export async function saveVehicleToFirestore(input: {
-  id?: string | null;
-  make: string;
-  model: string;
-  year: string;
-  price: string;
-  mileage: string;
-  status: VehicleStatus;
-  image: string;
-  description: string;
-}): Promise<void> {
-  const make = cleanStr(input.make, 60);
-  const model = cleanStr(input.model, 80);
-  const yearNum = Number(input.year);
-  const priceNum = Number(input.price);
-  const mileageNum = input.mileage.trim() !== '' ? Number(input.mileage) : NaN;
-
-  const year =
-    Number.isFinite(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? String(Math.round(yearNum)) : '';
-  const price =
-    Number.isFinite(priceNum) && priceNum >= 0 ? String(Math.round(priceNum)) : '';
-  const mileage =
-    Number.isFinite(mileageNum) && mileageNum >= 0 ? String(Math.round(mileageNum)) : '';
-
-  if (!make || !model || !year || !price) {
-    throw new Error('Valid make, model, year (1950-2100), and non-negative price are required.');
-  }
-
-  const status: VehicleStatus =
-    input.status === 'Reserved' || input.status === 'Sold' ? input.status : 'Available';
-  const image = safeImageUrl(input.image);
-  const description = cleanStr(input.description, 500);
-  const vehicleId = input.id ? cleanStr(input.id, 80) : `veh-${Date.now()}`;
-  const path = `vehicles/${vehicleId}`;
-
-  try {
-    if (input.id) {
-      await updateDoc(doc(db, 'vehicles', vehicleId), {
-        make,
-        model,
-        year,
-        price,
-        mileage,
-        status,
-        image,
-        description,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await setDoc(doc(db, 'vehicles', vehicleId), {
-        id: vehicleId,
-        make,
-        model,
-        year,
-        price,
-        mileage,
-        status,
-        image,
-        description,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, input.id ? OperationType.UPDATE : OperationType.CREATE, path);
-  }
-}
-
-export async function deleteVehicleFromFirestore(id: string): Promise<void> {
-  const vehicleId = cleanStr(id, 80);
-  const path = `vehicles/${vehicleId}`;
-  try {
-    await deleteDoc(doc(db, 'vehicles', vehicleId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+    handleFirestoreError(error, OperationType.WRITE, 'shipments');
   }
 }
 
@@ -658,6 +528,12 @@ export function subscribeAdminQuotes(
     collection(db, 'quotes'),
     (snap) => {
       const items = snap.docs.map((d) => d.data() as QuoteRecord);
+      items.sort((a, b) => {
+        const diff =
+          (getFirestoreTimestampMs(b.createdAt) || getFirestoreTimestampMs(b.updatedAt)) -
+          (getFirestoreTimestampMs(a.createdAt) || getFirestoreTimestampMs(a.updatedAt));
+        return diff !== 0 ? diff : b.quoteRef.localeCompare(a.quoteRef);
+      });
       onData(items);
     },
     (error) => {
@@ -678,6 +554,12 @@ export function subscribeAdminBookings(
     collection(db, 'bookings'),
     (snap) => {
       const items = snap.docs.map((d) => d.data() as BookingRecord);
+      items.sort((a, b) => {
+        const diff =
+          (getFirestoreTimestampMs(b.createdAt) || getFirestoreTimestampMs(b.updatedAt)) -
+          (getFirestoreTimestampMs(a.createdAt) || getFirestoreTimestampMs(a.updatedAt));
+        return diff !== 0 ? diff : b.bookingRef.localeCompare(a.bookingRef);
+      });
       onData(items);
     },
     (error) => {
@@ -698,6 +580,12 @@ export function subscribeAdminShipments(
     collection(db, 'shipments'),
     (snap) => {
       const items = snap.docs.map((d) => d.data() as Shipment);
+      items.sort((a, b) => {
+        const diff =
+          (getFirestoreTimestampMs(b.createdAt) || getFirestoreTimestampMs(b.updatedAt)) -
+          (getFirestoreTimestampMs(a.createdAt) || getFirestoreTimestampMs(a.updatedAt));
+        return diff !== 0 ? diff : b.trackingNumber.localeCompare(a.trackingNumber);
+      });
       onData(items);
     },
     (error) => {
