@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Fleet3DShowcase } from './components/Fleet3DShowcase.tsx';
-import { LogisticsCorridorMap } from './components/LogisticsCorridorMap.tsx';
 import { LogisticsSearchInsights } from './components/LogisticsSearchInsights.tsx';
 import { OperationsPortal } from './components/OperationsPortal.tsx';
 import { auth, db, firebaseConfigStatus } from './lib/firebase.ts';
@@ -77,8 +75,6 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
-  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
-  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   // Tracking state
   const [trackInput, setTrackInput] = useState('');
@@ -144,12 +140,6 @@ export default function App() {
   const [openFaqs, setOpenFaqs] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
-    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
-  }, []);
-
-  useEffect(() => {
     if (!firebaseConfigStatus.ok || !auth || !db) {
       setAuthReady(true);
       return;
@@ -158,14 +148,19 @@ export default function App() {
     const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
+        let adminFlag = false;
         try {
-          const adminFlag = await checkUserIsAdmin(nextUser);
+          adminFlag = await checkUserIsAdmin(nextUser);
           setIsAdmin(adminFlag);
-          if (adminFlag) {
-            await seedInitialCatalogForAdmin();
-          }
         } catch {
           setIsAdmin(false);
+        }
+        if (adminFlag) {
+          try {
+            await seedInitialCatalogForAdmin();
+          } catch {
+            // Non-fatal: catalog seeding will retry on next session if offline
+          }
         }
       } else {
         setIsAdmin(false);
@@ -185,14 +180,19 @@ export default function App() {
     const refreshedUser = auth.currentUser;
     setUser(refreshedUser);
     if (refreshedUser) {
+      let adminFlag = false;
       try {
-        const adminFlag = await checkUserIsAdmin(refreshedUser);
+        adminFlag = await checkUserIsAdmin(refreshedUser);
         setIsAdmin(adminFlag);
-        if (adminFlag) {
-          await seedInitialCatalogForAdmin();
-        }
       } catch {
         setIsAdmin(false);
+      }
+      if (adminFlag) {
+        try {
+          await seedInitialCatalogForAdmin();
+        } catch {
+          // Non-fatal: catalog seeding will retry on next session
+        }
       }
     }
   }
@@ -398,32 +398,6 @@ export default function App() {
 
   return (
     <>
-      {mapsQuotaExceeded && !quotaBannerDismissed && (
-        <div
-          role="alert"
-          className="sticky top-0 z-50 w-full bg-[#fff4db] border-b border-[#f59e0b] text-[#78350f] px-4 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-3"
-        >
-          <span>
-            Map request quota reached for the demo key. Switch to your own Google Cloud project key or review quota details:{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-bold underline text-[#0B2A4A]"
-            >
-              Google Maps AI Studio Quota Guide
-            </a>
-          </span>
-          <button
-            type="button"
-            onClick={() => setQuotaBannerDismissed(true)}
-            className="px-2.5 py-1 rounded bg-[#0B2A4A] text-white text-xs font-bold cursor-pointer shrink-0"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       <header>
         <a href="#" aria-label="Nuru Prime Logistics home">
           <img className="brand-logo" src="/nuru-logo-transparent.png" alt="" />
@@ -433,9 +407,8 @@ export default function App() {
         </a>
         <nav>
           <a href="#services">Services</a>
-          <a href="#fleet-3d">Fleet 3D</a>
           <a href="#track">Track Shipment</a>
-          <a href="#network-map">Route Map</a>
+          <a href="#calculator">Calculator</a>
           <a href="#trade-search">Trade Search</a>
           <a href="#operations-portal">Operations</a>
           <a href="#contact">Contact Us</a>
@@ -454,10 +427,8 @@ export default function App() {
       <div className={`mobile-nav ${mobileNavOpen ? 'open' : ''}`}>
         {[
           ['#services', 'Services'],
-          ['#fleet-3d', '3D Fleet Inspector'],
           ['#about', 'About Us'],
           ['#track', 'Track Shipment'],
-          ['#network-map', 'Hub & Route Map'],
           ['#calculator', 'Quote Calculator'],
           ['#booking', 'Book a Pickup'],
           ['#quote', 'Get Quote'],
@@ -646,7 +617,7 @@ export default function App() {
       <section id="services">
         <h2>Our Services</h2>
         <p className="sub">Everything your business needs to source, ship and grow.</p>
-        <div className="grid">
+        <div className="nuru-grid">
           <div className="card">
             <div>
               <h3>1. Logistics &amp; Shipping</h3>
@@ -727,12 +698,6 @@ export default function App() {
           </div>
         </div>
       </section>
-
-      <Fleet3DShowcase
-        onBookFleetMode={(serviceTitle, note) => {
-          selectServiceForQuote(serviceTitle, note);
-        }}
-      />
 
       <section id="track">
         <h2>Track Your Shipment</h2>
@@ -843,17 +808,6 @@ export default function App() {
           )}
         </div>
       </section>
-
-      <LogisticsCorridorMap
-        calculatorFrom={fromLoc}
-        calculatorTo={toLoc}
-        trackedShipment={trackedShipment}
-        onUseCorridorForQuote={(fromCity, toCity) => {
-          setFromLoc(fromCity);
-          setToLoc(toCity);
-          scrollToSection('calculator');
-        }}
-      />
 
       <section id="calculator">
         <h2>Instant Quote Calculator</h2>
@@ -1202,7 +1156,7 @@ export default function App() {
       <section id="blog">
         <h2>Logistics &amp; Sourcing Insights</h2>
         <p className="sub">Practical guides on shipping, customs clearance, and supplier procurement.</p>
-        <div className="grid">
+        <div className="nuru-grid">
           <article className="blog-card">
             <img
               src="/WhatsApp Image 2026-11-21 at 19.43.53.jpeg"

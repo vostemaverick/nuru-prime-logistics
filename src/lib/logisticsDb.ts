@@ -272,6 +272,7 @@ export function calculateLocalEstimate(
 export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
   if (user.email === PRIMARY_OWNER_EMAIL) return true;
+  if (!db) return false;
   const path = `admins/${user.uid}`;
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
@@ -282,6 +283,7 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
 }
 
 export async function seedInitialCatalogForAdmin(): Promise<void> {
+  if (!db) return;
   try {
     for (const s of DEFAULT_SHIPMENTS) {
       const ref = doc(db, 'shipments', s.trackingNumber);
@@ -315,6 +317,9 @@ export async function seedInitialCatalogForAdmin(): Promise<void> {
 export async function trackShipmentByCode(rawCode: string): Promise<Shipment | null> {
   const code = cleanStr(rawCode, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
   if (!code) return null;
+  if (!db) {
+    return DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code) || null;
+  }
   const path = `shipments/${code}`;
   try {
     const snap = await getDoc(doc(db, 'shipments', code));
@@ -324,12 +329,12 @@ export async function trackShipmentByCode(rawCode: string): Promise<Shipment | n
     const fallback = DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code);
     return fallback || null;
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error || '');
+    const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
     const errCode =
       typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code || '')
+        ? String((error as { code?: unknown }).code || '').toLowerCase()
         : '';
-    if (msg.includes('client is offline') || errCode === 'unavailable') {
+    if (msg.includes('offline') || errCode === 'unavailable' || errCode === 'deadline-exceeded') {
       const fallback = DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code);
       if (fallback) return fallback;
     }
@@ -361,7 +366,10 @@ export async function createCustomerQuote(input: {
 
   const quoteRef = generateCode('QT-');
   const authorUid =
-    auth.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+    auth?.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+  if (!db) {
+    throw new Error('Quote database is unavailable. Please refresh or contact us on WhatsApp.');
+  }
   const path = `quotes/${quoteRef}`;
 
   const payload: QuoteRecord = {
@@ -440,7 +448,10 @@ export async function createCustomerBooking(input: {
   const bookingRef = generateCode('BK-');
   const updatedAtLabel = nowEatLabel();
   const authorUid =
-    auth.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+    auth?.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+  if (!db) {
+    throw new Error('Booking database is unavailable. Please refresh or contact us on WhatsApp.');
+  }
 
   const shipmentPayload: Shipment = {
     trackingNumber,
@@ -524,6 +535,10 @@ export function subscribeAdminQuotes(
   onData: (quotes: QuoteRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onError(new Error('Database client is not initialized.'));
+    return () => {};
+  }
   return onSnapshot(
     collection(db, 'quotes'),
     (snap) => {
@@ -550,6 +565,10 @@ export function subscribeAdminBookings(
   onData: (bookings: BookingRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onError(new Error('Database client is not initialized.'));
+    return () => {};
+  }
   return onSnapshot(
     collection(db, 'bookings'),
     (snap) => {
@@ -576,6 +595,10 @@ export function subscribeAdminShipments(
   onData: (shipments: Shipment[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!db) {
+    onError(new Error('Database client is not initialized.'));
+    return () => {};
+  }
   return onSnapshot(
     collection(db, 'shipments'),
     (snap) => {
@@ -857,6 +880,7 @@ export async function updateShipmentMilestoneAdmin(
 const SECURITY_DOC_PATH = 'staff_security/portal';
 
 export async function getStaffSecurityDoc(): Promise<StaffSecurityDoc | null> {
+  if (!db) return null;
   try {
     const snap = await getDoc(doc(db, 'staff_security', 'portal'));
     return snap.exists() ? (snap.data() as StaffSecurityDoc) : null;
@@ -866,7 +890,7 @@ export async function getStaffSecurityDoc(): Promise<StaffSecurityDoc | null> {
 }
 
 export async function setupStaffPasscodeInFirestore(password: string): Promise<string[]> {
-  if (!auth.currentUser) throw new Error('Sign in required.');
+  if (!db || !auth?.currentUser) throw new Error('Sign in required.');
   if (password.length < 6 || password.length > 128) {
     throw new Error('Staff passcode must be between 6 and 128 characters.');
   }
@@ -889,7 +913,7 @@ export async function changeStaffPasscodeInFirestore(
   currentPassword: string,
   newPassword: string
 ): Promise<void> {
-  if (!auth.currentUser) throw new Error('Sign in required.');
+  if (!db || !auth?.currentUser) throw new Error('Sign in required.');
   if (newPassword.length < 6 || newPassword.length > 128) {
     throw new Error('New passcode must be between 6 and 128 characters.');
   }
@@ -918,7 +942,7 @@ export async function recoverStaffPasscodeWithCodeInFirestore(
   recoveryCodeInput: string,
   newPassword: string
 ): Promise<number> {
-  if (!auth.currentUser) throw new Error('Sign in required.');
+  if (!db || !auth?.currentUser) throw new Error('Sign in required.');
   if (newPassword.length < 6 || newPassword.length > 128) {
     throw new Error('New passcode must be between 6 and 128 characters.');
   }
@@ -958,7 +982,7 @@ export async function recoverStaffPasscodeWithCodeInFirestore(
 export async function regenerateStaffRecoveryCodesInFirestore(
   currentPassword: string
 ): Promise<string[]> {
-  if (!auth.currentUser) throw new Error('Sign in required.');
+  if (!db || !auth?.currentUser) throw new Error('Sign in required.');
   const existingDoc = await getStaffSecurityDoc();
   if (!existingDoc) {
     throw new Error('Set a staff passcode first.');
@@ -982,6 +1006,7 @@ export async function regenerateStaffRecoveryCodesInFirestore(
 }
 
 export async function listStaffAdmins(): Promise<AdminUserRecord[]> {
+  if (!db) return [];
   const path = 'admins';
   try {
     const snap = await getDocs(collection(db, path));
@@ -992,7 +1017,7 @@ export async function listStaffAdmins(): Promise<AdminUserRecord[]> {
 }
 
 export async function addStaffAdmin(uidInput: string, emailInput: string): Promise<void> {
-  if (!auth.currentUser) throw new Error('Sign in required.');
+  if (!db || !auth?.currentUser) throw new Error('Sign in required.');
   const uid = cleanStr(uidInput, 128);
   const email = cleanStr(emailInput, 200);
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid)) {
