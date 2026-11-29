@@ -1291,6 +1291,8 @@ export default function App() {
         user={user}
         isAdmin={isAdmin}
         authReady={authReady}
+  vehicles={[]}
+  onOpenVehicleManager={() => {}}
         onQuickTrack={(code) => {
           scrollToSection('track');
           void runTrack(code);
