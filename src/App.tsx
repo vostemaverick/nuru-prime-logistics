@@ -1,5 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
+import { Fleet3DShowcase } from './components/Fleet3DShowcase.tsx';
+import { LogisticsCorridorMap } from './components/LogisticsCorridorMap.tsx';
+import { LogisticsSearchInsights } from './components/LogisticsSearchInsights.tsx';
 import { OperationsPortal } from './components/OperationsPortal.tsx';
 import { auth, db, firebaseConfigStatus } from './lib/firebase.ts';
 import {
@@ -7,20 +10,10 @@ import {
   checkUserIsAdmin,
   createCustomerBooking,
   createCustomerQuote,
-  DEFAULT_VEHICLES,
-  deleteVehicleFromFirestore,
-  saveVehicleToFirestore,
   seedInitialCatalogForAdmin,
-  subscribeToVehicles,
   trackShipmentByCode,
 } from './lib/logisticsDb.ts';
-import type { QuoteEstimate, Shipment, Vehicle, VehicleStatus } from './types.ts';
-
-const VEHICLE_FALLBACK_SVG =
-  'data:image/svg+xml;utf8,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><rect width="800" height="500" fill="#0B2A4A"/><text x="50%" y="48%" dominant-baseline="middle" text-anchor="middle" fill="#FFB400" font-family="Arial,sans-serif" font-size="32" font-weight="bold">NURU PRIME LOGISTICS</text><text x="50%" y="58%" dominant-baseline="middle" text-anchor="middle" fill="#c3cee0" font-family="Arial,sans-serif" font-size="20">Vehicle Sourcing &amp; Inspection</text></svg>'
-  );
+import type { QuoteEstimate, Shipment } from './types.ts';
 
 const CITIES_ORIGIN = [
   'Nairobi',
@@ -84,25 +77,8 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
-
-  // Vehicles state
-  const [vehiclesFromDb, setVehiclesFromDb] = useState<Vehicle[]>([]);
-  const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
-  const [vehicleFilter, setVehicleFilter] = useState<'All' | VehicleStatus>('All');
-  const [vehicleManagerOpen, setVehicleManagerOpen] = useState(false);
-  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
-  const [vehMake, setVehMake] = useState('');
-  const [vehModel, setVehModel] = useState('');
-  const [vehYear, setVehYear] = useState('');
-  const [vehPrice, setVehPrice] = useState('');
-  const [vehMileage, setVehMileage] = useState('');
-  const [vehStatus, setVehStatus] = useState<VehicleStatus>('Available');
-  const [vehImage, setVehImage] = useState('');
-  const [vehDesc, setVehDesc] = useState('');
-  const [vehSaving, setVehSaving] = useState(false);
-  const [vehNotice, setVehNotice] = useState<{ text: string; isError: boolean } | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const deleteTimerRef = useRef<number | null>(null);
+  const [quotaBannerDismissed, setQuotaBannerDismissed] = useState(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   // Tracking state
   const [trackInput, setTrackInput] = useState('');
@@ -168,9 +144,14 @@ export default function App() {
   const [openFaqs, setOpenFaqs] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  useEffect(() => {
     if (!firebaseConfigStatus.ok || !auth || !db) {
       setAuthReady(true);
-      setVehiclesLoaded(true);
       return;
     }
 
@@ -188,24 +169,12 @@ export default function App() {
         }
       } else {
         setIsAdmin(false);
-        setVehicleManagerOpen(false);
       }
       setAuthReady(true);
     });
 
-    const unsubVehicles = subscribeToVehicles(
-      (list) => {
-        setVehiclesFromDb(list);
-        setVehiclesLoaded(true);
-      },
-      () => {
-        setVehiclesLoaded(true);
-      }
-    );
-
     return () => {
       unsubAuth();
-      unsubVehicles();
     };
   }, []);
 
@@ -227,11 +196,6 @@ export default function App() {
       }
     }
   }
-
-  const displayedVehicles = useMemo(() => {
-    const source = vehiclesFromDb.length > 0 || vehiclesLoaded && isAdmin ? vehiclesFromDb : vehiclesFromDb.length > 0 ? vehiclesFromDb : DEFAULT_VEHICLES;
-    return vehicleFilter === 'All' ? source : source.filter((v) => v.status === vehicleFilter);
-  }, [vehiclesFromDb, vehiclesLoaded, isAdmin, vehicleFilter]);
 
   function scrollToSection(id: string) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -418,90 +382,6 @@ export default function App() {
     scrollToSection('booking');
   }
 
-  function handleToggleVehicleManager() {
-    if (!isAdmin) {
-      setAuthNotice('Sign in as authorized staff below to add, edit, or remove vehicles.');
-      scrollToSection('operations-portal');
-      return;
-    }
-    setVehicleManagerOpen((prev) => !prev);
-  }
-
-  function resetVehicleForm() {
-    setEditingVehicleId(null);
-    setVehMake('');
-    setVehModel('');
-    setVehYear('');
-    setVehPrice('');
-    setVehMileage('');
-    setVehStatus('Available');
-    setVehImage('');
-    setVehDesc('');
-  }
-
-  async function handleSaveVehicle(e: React.FormEvent) {
-    e.preventDefault();
-    setVehSaving(true);
-    setVehNotice(null);
-    try {
-      await saveVehicleToFirestore({
-        id: editingVehicleId,
-        make: vehMake,
-        model: vehModel,
-        year: vehYear,
-        price: vehPrice,
-        mileage: vehMileage,
-        status: vehStatus,
-        image: vehImage,
-        description: vehDesc,
-      });
-      const wasUpdate = Boolean(editingVehicleId);
-      resetVehicleForm();
-      setVehNotice({ text: wasUpdate ? 'Vehicle updated.' : 'Vehicle added.', isError: false });
-    } catch (err) {
-      setVehNotice({
-        text: err instanceof Error ? err.message : 'Could not save vehicle.',
-        isError: true,
-      });
-    } finally {
-      setVehSaving(false);
-    }
-  }
-
-  function handleEditVehicle(v: Vehicle) {
-    setEditingVehicleId(v.id);
-    setVehMake(v.make);
-    setVehModel(v.model);
-    setVehYear(v.year);
-    setVehPrice(v.price);
-    setVehMileage(v.mileage);
-    setVehStatus(v.status);
-    setVehImage(v.image);
-    setVehDesc(v.description);
-    setVehicleManagerOpen(true);
-    scrollToSection('vehicles');
-  }
-
-  async function handleDeleteVehicle(id: string) {
-    if (pendingDeleteId !== id) {
-      setPendingDeleteId(id);
-      if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
-      deleteTimerRef.current = window.setTimeout(() => setPendingDeleteId(null), 3500);
-      return;
-    }
-    if (deleteTimerRef.current) window.clearTimeout(deleteTimerRef.current);
-    setPendingDeleteId(null);
-    try {
-      await deleteVehicleFromFirestore(id);
-      if (editingVehicleId === id) resetVehicleForm();
-    } catch (err) {
-      setVehNotice({
-        text: err instanceof Error ? err.message : 'Could not delete vehicle.',
-        isError: true,
-      });
-    }
-  }
-
   const trackBadgeColors = useMemo(() => {
     if (!trackedShipment) return { border: '#FFB400', bg: '#e8f1ff', fg: '#0B2A4A' };
     if (trackedShipment.status === 'Delivered') {
@@ -518,6 +398,32 @@ export default function App() {
 
   return (
     <>
+      {mapsQuotaExceeded && !quotaBannerDismissed && (
+        <div
+          role="alert"
+          className="sticky top-0 z-50 w-full bg-[#fff4db] border-b border-[#f59e0b] text-[#78350f] px-4 py-2.5 text-xs sm:text-sm flex items-center justify-between gap-3"
+        >
+          <span>
+            Map request quota reached for the demo key. Switch to your own Google Cloud project key or review quota details:{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold underline text-[#0B2A4A]"
+            >
+              Google Maps AI Studio Quota Guide
+            </a>
+          </span>
+          <button
+            type="button"
+            onClick={() => setQuotaBannerDismissed(true)}
+            className="px-2.5 py-1 rounded bg-[#0B2A4A] text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <header>
         <a href="#" aria-label="Nuru Prime Logistics home">
           <img className="brand-logo" src="/nuru-logo-transparent.png" alt="" />
@@ -527,11 +433,10 @@ export default function App() {
         </a>
         <nav>
           <a href="#services">Services</a>
-          <a href="#about">About Us</a>
-          <a href="#vehicles">Cars</a>
-          <a href="#quote">Get Quote</a>
+          <a href="#fleet-3d">Fleet 3D</a>
           <a href="#track">Track Shipment</a>
-          <a href="#blog">Blog</a>
+          <a href="#network-map">Route Map</a>
+          <a href="#trade-search">Trade Search</a>
           <a href="#operations-portal">Operations</a>
           <a href="#contact">Contact Us</a>
         </nav>
@@ -549,12 +454,14 @@ export default function App() {
       <div className={`mobile-nav ${mobileNavOpen ? 'open' : ''}`}>
         {[
           ['#services', 'Services'],
+          ['#fleet-3d', '3D Fleet Inspector'],
           ['#about', 'About Us'],
-          ['#vehicles', 'Cars for Sale'],
+          ['#track', 'Track Shipment'],
+          ['#network-map', 'Hub & Route Map'],
           ['#calculator', 'Quote Calculator'],
           ['#booking', 'Book a Pickup'],
           ['#quote', 'Get Quote'],
-          ['#track', 'Track Shipment'],
+          ['#trade-search', 'Customs & Freight Search'],
           ['#blog', 'Blog'],
           ['#operations-portal', 'Operations Portal'],
           ['#contact', 'Contact Us'],
@@ -821,211 +728,11 @@ export default function App() {
         </div>
       </section>
 
-      <section id="vehicles">
-        <h2>Cars for Sale</h2>
-        <p className="sub">Browse available vehicles or ask us to source one for you.</p>
-        <div className="vehicle-controls">
-          {(['All', 'Available', 'Reserved', 'Sold'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              className={`filter-btn ${vehicleFilter === st ? 'active' : ''}`}
-              onClick={() => setVehicleFilter(st)}
-            >
-              {st === 'All' ? 'All Vehicles' : st}
-            </button>
-          ))}
-          <button type="button" className="manage-btn" onClick={handleToggleVehicleManager}>
-            Manage Vehicles
-          </button>
-        </div>
-
-        {vehicleManagerOpen && isAdmin && (
-          <div className="vehicle-manager">
-            <div className="manager-head">
-              <h3>{editingVehicleId ? 'Update Vehicle' : 'Add a Vehicle'}</h3>
-              <button
-                type="button"
-                className="cancel-edit"
-                style={{ maxWidth: '120px' }}
-                onClick={() => {
-                  setVehicleManagerOpen(false);
-                  resetVehicleForm();
-                }}
-              >
-                Close
-              </button>
-            </div>
-            <form className="vehicle-form" onSubmit={handleSaveVehicle}>
-              <input
-                className="nuru-input"
-                placeholder="Make / Brand (e.g. Toyota)"
-                value={vehMake}
-                onChange={(e) => setVehMake(e.target.value)}
-                required
-              />
-              <input
-                className="nuru-input"
-                placeholder="Model (e.g. RAV4)"
-                value={vehModel}
-                onChange={(e) => setVehModel(e.target.value)}
-                required
-              />
-              <input
-                className="nuru-input"
-                type="number"
-                min="1950"
-                max="2100"
-                placeholder="Year"
-                value={vehYear}
-                onChange={(e) => setVehYear(e.target.value)}
-                required
-              />
-              <input
-                className="nuru-input"
-                type="number"
-                min="0"
-                placeholder="Price in KES"
-                value={vehPrice}
-                onChange={(e) => setVehPrice(e.target.value)}
-                required
-              />
-              <input
-                className="nuru-input"
-                type="number"
-                min="0"
-                placeholder="Mileage in KM"
-                value={vehMileage}
-                onChange={(e) => setVehMileage(e.target.value)}
-              />
-              <select
-                className="nuru-input"
-                value={vehStatus}
-                onChange={(e) => setVehStatus(e.target.value as VehicleStatus)}
-              >
-                <option value="Available">Available</option>
-                <option value="Reserved">Reserved</option>
-                <option value="Sold">Sold</option>
-              </select>
-              <input
-                className="nuru-input full"
-                type="url"
-                placeholder="Vehicle image URL (https://...)"
-                value={vehImage}
-                onChange={(e) => setVehImage(e.target.value)}
-              />
-              <textarea
-                className="nuru-input"
-                rows={3}
-                placeholder="Condition, features, location and other details"
-                value={vehDesc}
-                onChange={(e) => setVehDesc(e.target.value)}
-              />
-              <div className="form-actions">
-                <button type="submit" className="nuru-btn" disabled={vehSaving}>
-                  {vehSaving ? 'Saving...' : editingVehicleId ? 'Save Changes' : 'Add Vehicle'}
-                </button>
-                {editingVehicleId && (
-                  <button type="button" className="cancel-edit" onClick={resetVehicleForm}>
-                    Cancel Edit
-                  </button>
-                )}
-              </div>
-              {vehNotice && (
-                <div
-                  style={{
-                    gridColumn: '1 / -1',
-                    background: vehNotice.isError ? '#fdecea' : '#E8F5E9',
-                    color: vehNotice.isError ? '#b42318' : '#1b5e20',
-                    padding: '12px 16px',
-                    borderRadius: '10px',
-                    fontSize: '14px',
-                    fontWeight: 'bold',
-                  }}
-                >
-                  {vehNotice.text}
-                </div>
-              )}
-            </form>
-          </div>
-        )}
-
-        <div className="grid">
-          {displayedVehicles.length === 0 ? (
-            <div className="empty-vehicles">
-              {vehicleFilter === 'All'
-                ? 'No vehicles listed yet.'
-                : `No vehicles currently marked as ${vehicleFilter}.`}
-            </div>
-          ) : (
-            displayedVehicles.map((vehicle) => {
-              const title = `${vehicle.year} ${vehicle.make} ${vehicle.model}`.trim();
-              const priceText = `Ksh ${Number(vehicle.price || 0).toLocaleString()}`;
-              return (
-                <article key={vehicle.id} className="vehicle-card">
-                  <img
-                    src={vehicle.image || VEHICLE_FALLBACK_SVG}
-                    alt={`${vehicle.make} ${vehicle.model}`.trim()}
-                    loading="lazy"
-                    onError={(e) => {
-                      if (e.currentTarget.src !== VEHICLE_FALLBACK_SVG) {
-                        e.currentTarget.src = VEHICLE_FALLBACK_SVG;
-                      }
-                    }}
-                  />
-                  <div className="info">
-                    <h3>{title}</h3>
-                    <div className="vehicle-price">{priceText}</div>
-                    <span className={`vehicle-status ${vehicle.status}`}>
-                      {vehicle.status}
-                      {vehicle.mileage ? ` • ${Number(vehicle.mileage).toLocaleString()} KM` : ''}
-                    </span>
-                    <p>{vehicle.description || 'Contact us for inspection report and details.'}</p>
-                    <div className="vehicle-cta-row">
-                      <a
-                        className="btn"
-                        href={`https://wa.me/254116216899?text=${encodeURIComponent(
-                          `Hi Nuru Logistics, I am interested in the ${title} (${priceText}).`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        WhatsApp
-                      </a>
-                      <button
-                        type="button"
-                        className="quote-btn"
-                        onClick={() =>
-                          selectServiceForQuote(
-                            'Vehicle Sourcing',
-                            `Vehicle inquiry: ${title} (${priceText}, Status: ${vehicle.status}). Please share inspection details and availability.`
-                          )
-                        }
-                      >
-                        Request Quote
-                      </button>
-                    </div>
-                    {isAdmin && (
-                      <div className="vehicle-actions">
-                        <button type="button" onClick={() => handleEditVehicle(vehicle)}>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="delete"
-                          onClick={() => handleDeleteVehicle(vehicle.id)}
-                        >
-                          {pendingDeleteId === vehicle.id ? 'Confirm Remove?' : 'Delete'}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-      </section>
+      <Fleet3DShowcase
+        onBookFleetMode={(serviceTitle, note) => {
+          selectServiceForQuote(serviceTitle, note);
+        }}
+      />
 
       <section id="track">
         <h2>Track Your Shipment</h2>
@@ -1136,6 +843,17 @@ export default function App() {
           )}
         </div>
       </section>
+
+      <LogisticsCorridorMap
+        calculatorFrom={fromLoc}
+        calculatorTo={toLoc}
+        trackedShipment={trackedShipment}
+        onUseCorridorForQuote={(fromCity, toCity) => {
+          setFromLoc(fromCity);
+          setToLoc(toCity);
+          scrollToSection('calculator');
+        }}
+      />
 
       <section id="calculator">
         <h2>Instant Quote Calculator</h2>
@@ -1475,6 +1193,12 @@ export default function App() {
         </form>
       </section>
 
+      <LogisticsSearchInsights
+        onQuoteTopic={(topicNote) => {
+          selectServiceForQuote('Import and Export Support', topicNote);
+        }}
+      />
+
       <section id="blog">
         <h2>Logistics &amp; Sourcing Insights</h2>
         <p className="sub">Practical guides on shipping, customs clearance, and supplier procurement.</p>
@@ -1622,16 +1346,11 @@ export default function App() {
         user={user}
         isAdmin={isAdmin}
         authReady={authReady}
-        vehicles={displayedVehicles}
         onQuickTrack={(code) => {
           scrollToSection('track');
           void runTrack(code);
         }}
         onAddRecentTrack={addRecentTrackingChip}
-        onOpenVehicleManager={() => {
-          setVehicleManagerOpen(true);
-          scrollToSection('vehicles');
-        }}
         authNotice={authNotice}
         onClearAuthNotice={() => setAuthNotice('')}
         onRefreshAuth={handleRefreshAuth}

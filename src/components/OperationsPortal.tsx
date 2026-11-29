@@ -17,10 +17,13 @@ import {
 import {
   addStaffAdmin,
   approveBookingAdmin,
+  buildCustomerBookingWhatsAppUrl,
   buildCustomerQuoteWhatsAppUrl,
   changeStaffPasscodeInFirestore,
   convertQuoteToShipmentAdmin,
   declineBookingAdmin,
+  formatSubmissionTime,
+  getFirestoreTimestampMs,
   getStaffSecurityDoc,
   listStaffAdmins,
   recoverStaffPasscodeWithCodeInFirestore,
@@ -41,23 +44,54 @@ import type {
   Shipment,
   ShipmentStatus,
   StaffSecurityDoc,
-  Vehicle,
 } from '../types.ts';
 
 interface OperationsPortalProps {
   user: User | null;
   isAdmin: boolean;
   authReady: boolean;
-  vehicles: Vehicle[];
   onQuickTrack: (code: string) => void;
   onAddRecentTrack: (code: string) => void;
-  onOpenVehicleManager: () => void;
   authNotice: string;
   onClearAuthNotice: () => void;
   onRefreshAuth?: () => Promise<void>;
 }
 
-type OpsTab = 'quotes' | 'shipments' | 'vehicles' | 'security';
+type OpsTab = 'inbox' | 'quotes' | 'shipments' | 'security';
+type InboxTypeFilter = 'all' | 'quote' | 'booking';
+type InboxStatusFilter = 'all' | 'pending';
+
+type IncomingRequestEntry =
+  | {
+      kind: 'quote';
+      id: string;
+      refCode: string;
+      createdMs: number;
+      submittedLabel: string;
+      customerName: string;
+      phone: string;
+      service: string;
+      routeLabel: string;
+      priceKes: number;
+      status: string;
+      notes: string;
+      quote: QuoteRecord;
+    }
+  | {
+      kind: 'booking';
+      id: string;
+      refCode: string;
+      createdMs: number;
+      submittedLabel: string;
+      customerName: string;
+      phone: string;
+      service: string;
+      routeLabel: string;
+      priceKes: number;
+      status: string;
+      notes: string;
+      booking: BookingRecord;
+    };
 
 const QUOTE_STATUSES: QuoteStatus[] = ['Pending Approval', 'Quoted', 'Approved', 'Converted', 'Closed'];
 const SHIPMENT_STATUSES: ShipmentStatus[] = [
@@ -94,6 +128,12 @@ function evaluatePasswordStrength(password: string): PasswordStrengthResult {
   return { hasMinLength, hasUpper, hasLower, hasNumber, hasSpecial, score, label, isStrong };
 }
 
+function csvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 function PasswordStrengthMeter({ password, labelPrefix = 'Password strength' }: { password: string; labelPrefix?: string }) {
   if (!password) return null;
   const res = evaluatePasswordStrength(password);
@@ -113,14 +153,35 @@ function PasswordStrengthMeter({ password, labelPrefix = 'Password strength' }: 
 }
 
 export function OperationsPortal({
+<<<<<<< HEAD
   user, isAdmin, authReady, vehicles, onQuickTrack, onAddRecentTrack, onOpenVehicleManager, authNotice, onClearAuthNotice, onRefreshAuth,
+=======
+  user,
+  isAdmin,
+  authReady,
+  onQuickTrack,
+  onAddRecentTrack,
+  authNotice,
+  onClearAuthNotice,
+  onRefreshAuth,
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 }: OperationsPortalProps) {
-  const [activeTab, setActiveTab] = useState<OpsTab>('quotes');
+  const [activeTab, setActiveTab] = useState<OpsTab>('inbox');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [shipments, setShipments] = useState<Shipment[]>([]);
+<<<<<<< HEAD
   const [authMode, setAuthMode] = useState<'email' | 'reset'>('email');
   const [authAction, setAuthAction] = useState<'email' | 'reset' | 'verify' | null>(null);
+=======
+  const [inboxTypeFilter, setInboxTypeFilter] = useState<InboxTypeFilter>('all');
+  const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>('all');
+  const [inboxSearch, setInboxSearch] = useState('');
+  const [focusedItemId, setFocusedItemId] = useState('');
+
+  const [authMode, setAuthMode] = useState<'google' | 'email' | 'reset'>('google');
+  const [authAction, setAuthAction] = useState<'google' | 'email' | 'reset' | 'verify' | null>(null);
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
   const [emailInput, setEmailInput] = useState('');
   const [passInput, setPassInput] = useState('');
   const [authError, setAuthError] = useState('');
@@ -173,6 +234,7 @@ export function OperationsPortal({
     return map;
   }, [bookings]);
 
+<<<<<<< HEAD
   const stats = useMemo(() => ({
     pendingQuotes: quotes.filter((q) => q.status === 'Pending Approval').length,
     pendingBookings: bookings.filter((b) => b.status === 'Pending Approval').length,
@@ -180,6 +242,92 @@ export function OperationsPortal({
     totalBookings: bookings.length,
     availableVehicles: vehicles.filter((v) => v.status === 'Available').length,
   }), [quotes, bookings, shipments, vehicles]);
+=======
+  const stats = useMemo(
+    () => ({
+      pendingQuotes: quotes.filter((q) => q.status === 'Pending Approval').length,
+      pendingBookings: bookings.filter((b) => b.status === 'Pending Approval').length,
+      activeShipments: shipments.filter((s) => s.approved && s.status !== 'Delivered').length,
+      totalBookings: bookings.length,
+    }),
+    [quotes, bookings, shipments]
+  );
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
+
+  const incomingRequests = useMemo<IncomingRequestEntry[]>(() => {
+    const quoteItems: IncomingRequestEntry[] = quotes.map((q) => ({
+      kind: 'quote',
+      id: `quote-card-${q.quoteRef}`,
+      refCode: q.quoteRef,
+      createdMs: getFirestoreTimestampMs(q.createdAt) || getFirestoreTimestampMs(q.updatedAt),
+      submittedLabel: formatSubmissionTime(q.createdAt, q.updatedAt),
+      customerName: q.name,
+      phone: q.phone,
+      service: q.service,
+      routeLabel: q.from || q.to ? `${q.from || 'Origin TBD'} → ${q.to || 'Destination TBD'}` : 'Route not specified',
+      priceKes: q.quotedPriceKes > 0 ? q.quotedPriceKes : q.estimatedPriceKes,
+      status: q.status,
+      notes: q.notes || q.staffNote || '',
+      quote: q,
+    }));
+
+    const bookingItems: IncomingRequestEntry[] = bookings.map((b) => ({
+      kind: 'booking',
+      id: `shipment-card-${b.trackingNumber}`,
+      refCode: b.bookingRef,
+      createdMs: getFirestoreTimestampMs(b.createdAt) || getFirestoreTimestampMs(b.updatedAt),
+      submittedLabel: formatSubmissionTime(b.createdAt, b.updatedAt),
+      customerName: b.name,
+      phone: b.phone,
+      service: b.service,
+      routeLabel: `${b.pickup} → ${b.delivery}`,
+      priceKes: b.estimatedPriceKes,
+      status: b.status,
+      notes: b.notes || '',
+      booking: b,
+    }));
+
+    return [...quoteItems, ...bookingItems].sort((a, b) => {
+      const diff = b.createdMs - a.createdMs;
+      return diff !== 0 ? diff : b.refCode.localeCompare(a.refCode);
+    });
+  }, [quotes, bookings]);
+
+  const filteredIncomingRequests = useMemo(() => {
+    const term = inboxSearch.trim().toLowerCase();
+    return incomingRequests.filter((entry) => {
+      if (inboxTypeFilter !== 'all' && entry.kind !== inboxTypeFilter) return false;
+      if (inboxStatusFilter === 'pending' && entry.status !== 'Pending Approval') return false;
+      if (!term) return true;
+      const haystack = [
+        entry.refCode,
+        entry.kind === 'booking' ? entry.booking.trackingNumber : entry.quote.convertedTrackingNumber,
+        entry.customerName,
+        entry.phone,
+        entry.service,
+        entry.routeLabel,
+        entry.status,
+        entry.notes,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [incomingRequests, inboxTypeFilter, inboxStatusFilter, inboxSearch]);
+
+  function jumpToItem(tab: OpsTab, elementId: string) {
+    setActiveTab(tab);
+    setFocusedItemId(elementId);
+    setTimeout(() => {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 60);
+    setTimeout(() => {
+      setFocusedItemId((prev) => (prev === elementId ? '' : prev));
+    }, 3200);
+  }
 
   function ensureAuthClientReady(): boolean {
     if (!firebaseConfigStatus.ok || !auth) {
@@ -247,11 +395,113 @@ export function OperationsPortal({
   }
 
   async function handleSignOut() {
+<<<<<<< HEAD
     if (auth) await signOut(auth);
     setActiveTab('quotes'); setVisibleRecoveryCodes([]); setAuthError(''); setAuthSuccess('');
   }
 
   async function refreshSecurityDoc() { const d = await getStaffSecurityDoc(); setSecurityDoc(d); }
+=======
+    if (auth) {
+      await signOut(auth);
+    }
+    setActiveTab('inbox');
+    setVisibleRecoveryCodes([]);
+    setAuthError('');
+    setAuthSuccess('');
+  }
+
+  function handleExportCsv() {
+    const rowsToExport = activeTab === 'inbox' ? filteredIncomingRequests : incomingRequests;
+    if (rowsToExport.length === 0) {
+      flashNotice('No quote or booking requests available to export.');
+      return;
+    }
+
+    const headers = [
+      'Request Type',
+      'Reference',
+      'Tracking Number',
+      'Submitted At',
+      'Status',
+      'Customer Name',
+      'Phone',
+      'Service',
+      'Route',
+      'Pickup Date',
+      'Pickup Time',
+      'Estimated Price (KES)',
+      'Quoted Price (KES)',
+      'Client Notes',
+      'Staff Note',
+    ];
+
+    const csvRows = rowsToExport.map((entry) => {
+      if (entry.kind === 'quote') {
+        const q = entry.quote;
+        return [
+          'Quote Request',
+          q.quoteRef,
+          q.convertedTrackingNumber || '',
+          entry.submittedLabel,
+          q.status,
+          q.name,
+          q.phone,
+          q.service,
+          entry.routeLabel,
+          '',
+          '',
+          q.estimatedPriceKes > 0 ? q.estimatedPriceKes : '',
+          q.quotedPriceKes > 0 ? q.quotedPriceKes : '',
+          q.notes || '',
+          q.staffNote || '',
+        ]
+          .map(csvCell)
+          .join(',');
+      }
+
+      const b = entry.booking;
+      return [
+        'Pickup Booking',
+        b.bookingRef,
+        b.trackingNumber,
+        entry.submittedLabel,
+        b.status,
+        b.name,
+        b.phone,
+        b.service,
+        entry.routeLabel,
+        b.date,
+        b.time,
+        b.estimatedPriceKes > 0 ? b.estimatedPriceKes : '',
+        '',
+        b.notes || '',
+        '',
+      ]
+        .map(csvCell)
+        .join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...csvRows].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `nuru-requests-log-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    flashNotice(`Exported ${rowsToExport.length} request${rowsToExport.length === 1 ? '' : 's'} to CSV.`);
+  }
+
+  async function refreshSecurityDoc() {
+    const docData = await getStaffSecurityDoc();
+    setSecurityDoc(docData);
+  }
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 
   async function handleSetupPasscode(e: React.FormEvent) {
     e.preventDefault(); setSecurityErr('');
@@ -313,10 +563,66 @@ export function OperationsPortal({
           ) : !user ? (
             <div className="ops-auth">
               <h3>Staff Sign In</h3>
+<<<<<<< HEAD
               <p>Sign in with your staff Email &amp; Password. Your account must have role <b>staff administrator</b> in Firestore.</p>
               {!firebaseConfigStatus.ok && <div className="ops-error">{firebaseConfigStatus.error || `Missing Firebase config: ${firebaseConfigStatus.missingFields.join(', ')}.`}</div>}
               {(authError || authNotice) && <div className="ops-error">{authError || authNotice}</div>}
               {authSuccess && <div className="success-box" style={{ textAlign: 'left' }}><p style={{ marginTop: 0 }}>{authSuccess}</p></div>}
+=======
+              <p>
+                Sign in with your authorized Google account to review customer quotes, approve pickup bookings, and update shipment milestones.
+              </p>
+
+              {!firebaseConfigStatus.ok && (
+                <div className="ops-error">
+                  {firebaseConfigStatus.error ||
+                    `Missing Firebase configuration: ${firebaseConfigStatus.missingFields.join(', ')}.`}
+                </div>
+              )}
+              {(authError || authNotice) && (
+                <div className="ops-error">{authError || authNotice}</div>
+              )}
+              {authSuccess && (
+                <div className="success-box" style={{ textAlign: 'left' }}>
+                  <p style={{ marginTop: 0 }}>{authSuccess}</p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="nuru-btn"
+                disabled={authBusy}
+                onClick={handleGoogleSignIn}
+              >
+                {authBusy && authAction === 'google' ? 'Signing in...' : 'Sign in with Google'}
+              </button>
+
+              <div className="ops-btn-row" style={{ justifyContent: 'space-between' }}>
+                <button
+                  type="button"
+                  className="ops-link-btn"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthSuccess('');
+                    setAuthMode(authMode === 'email' ? 'google' : 'email');
+                  }}
+                >
+                  {authMode === 'email' ? 'Hide Email Sign In' : 'Use Email & Password'}
+                </button>
+                <button
+                  type="button"
+                  className="ops-link-btn"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthSuccess('');
+                    setAuthMode(authMode === 'reset' ? 'google' : 'reset');
+                  }}
+                >
+                  {authMode === 'reset' ? 'Back to Sign In Options' : 'Forgot Password?'}
+                </button>
+              </div>
+
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {authMode === 'email' && (
                 <form className="nuru-form" onSubmit={handleEmailSignIn} style={{ padding: 0, background: 'none' }}>
                   <input className="nuru-input" type="email" placeholder="Staff email address" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} required />
@@ -360,18 +666,61 @@ export function OperationsPortal({
             </div>
           ) : (
             <div>
+<<<<<<< HEAD
               <div className="ops-topbar"><div><h3>Operations Dashboard</h3><span className="ops-meta">Signed in as {user.email} • Role: staff administrator</span></div><div className="ops-topbar-actions"><button type="button" className="ops-btn-secondary" onClick={handleSignOut}>Sign Out</button></div></div>
+=======
+              <div className="ops-topbar">
+                <div>
+                  <h3>Operations Dashboard</h3>
+                  <span className="ops-meta">Signed in as {user.email}</span>
+                </div>
+                <div className="ops-topbar-actions">
+                  <button
+                    type="button"
+                    className="ops-btn-primary whitespace-nowrap disabled:opacity-55 disabled:cursor-not-allowed"
+                    onClick={handleExportCsv}
+                    disabled={incomingRequests.length === 0}
+                  >
+                    Export to CSV
+                  </button>
+                  <button type="button" className="ops-btn-secondary" onClick={handleSignOut}>
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {visibleRecoveryCodes.length > 0 && (
                 <div className="recovery-banner"><h4>Save Your One-Time Recovery Codes</h4><p>Store these safely.</p><div className="recovery-codes-grid">{visibleRecoveryCodes.map((code) => <div key={code} className="recovery-code-pill">{code}</div>)}</div><div className="ops-btn-row"><button type="button" className="ops-btn-gold" onClick={handleCopyRecoveryCodes}>Copy All Codes</button><button type="button" className="ops-btn-secondary" onClick={() => setVisibleRecoveryCodes([])}>I Saved Them</button></div></div>
               )}
               <div className="ops-kpis">
+<<<<<<< HEAD
                 <div className="ops-kpi"><strong>{stats.pendingQuotes}</strong><span>Pending Quotes</span></div>
                 <div className="ops-kpi"><strong>{stats.pendingBookings}</strong><span>Pending Bookings</span></div>
                 <div className="ops-kpi"><strong>{stats.activeShipments}</strong><span>Approved Active</span></div>
                 <div className="ops-kpi"><strong>{stats.totalBookings}</strong><span>Total Bookings</span></div>
                 <div className="ops-kpi"><strong>{stats.availableVehicles}</strong><span>Available Vehicles</span></div>
+=======
+                <div className="ops-kpi">
+                  <strong>{stats.pendingQuotes}</strong>
+                  <span>Pending Quotes</span>
+                </div>
+                <div className="ops-kpi">
+                  <strong>{stats.pendingBookings}</strong>
+                  <span>Pending Bookings</span>
+                </div>
+                <div className="ops-kpi">
+                  <strong>{stats.activeShipments}</strong>
+                  <span>Approved Active</span>
+                </div>
+                <div className="ops-kpi">
+                  <strong>{stats.totalBookings}</strong>
+                  <span>Total Bookings</span>
+                </div>
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               </div>
               <div className="ops-tabs">
+<<<<<<< HEAD
                 <button type="button" className={`ops-tab ${activeTab === 'quotes' ? 'active' : ''}`} onClick={() => setActiveTab('quotes')}>Quote Requests</button>
                 <button type="button" className={`ops-tab ${activeTab === 'shipments' ? 'active' : ''}`} onClick={() => setActiveTab('shipments')}>Shipments &amp; Bookings</button>
                 <button type="button" className={`ops-tab ${activeTab === 'vehicles' ? 'active' : ''}`} onClick={() => setActiveTab('vehicles')}>Vehicle Inventory</button>
@@ -391,6 +740,480 @@ export function OperationsPortal({
                           <select className="nuru-input" value={draft.status} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, status: e.target.value as QuoteStatus } }))}>{QUOTE_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}</select>
                           <input className="nuru-input" type="number" min="0" placeholder="Quoted price (KES)" value={draft.quotedPriceKes} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, quotedPriceKes: e.target.value } }))} />
                           <input className="nuru-input" type="text" placeholder="Staff note / quote terms" value={draft.staffNote} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, staffNote: e.target.value } }))} />
+=======
+                <button
+                  type="button"
+                  className={`ops-tab ${activeTab === 'inbox' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('inbox')}
+                >
+                  Incoming Requests Log
+                  {stats.pendingQuotes + stats.pendingBookings > 0
+                    ? ` (${stats.pendingQuotes + stats.pendingBookings})`
+                    : ''}
+                </button>
+                <button
+                  type="button"
+                  className={`ops-tab ${activeTab === 'quotes' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('quotes')}
+                >
+                  Quote Requests
+                </button>
+                <button
+                  type="button"
+                  className={`ops-tab ${activeTab === 'shipments' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('shipments')}
+                >
+                  Shipments &amp; Bookings
+                </button>
+                <button
+                  type="button"
+                  className={`ops-tab ${activeTab === 'security' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('security')}
+                >
+                  Password &amp; Recovery
+                </button>
+              </div>
+
+              {opsNotice && (
+                <div className="success-box" style={{ marginBottom: '14px', textAlign: 'left' }}>
+                  <p style={{ marginTop: 0 }}>{opsNotice}</p>
+                </div>
+              )}
+
+              {activeTab === 'inbox' && (
+                <div className="ops-list">
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '12px',
+                      paddingBottom: '10px',
+                      borderBottom: '1px solid #e5ecf6',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {(
+                        [
+                          ['all', `All (${incomingRequests.length})`],
+                          ['quote', `Quotes (${quotes.length})`],
+                          ['booking', `Bookings (${bookings.length})`],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setInboxTypeFilter(value)}
+                          className={`ops-tab ${inboxTypeFilter === value ? 'active' : ''}`}
+                          style={{ padding: '7px 13px', fontSize: '12px', whiteSpace: 'nowrap' }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInboxStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+                        }
+                        className={`ops-tab ${inboxStatusFilter === 'pending' ? 'active' : ''}`}
+                        style={{ padding: '7px 13px', fontSize: '12px', whiteSpace: 'nowrap' }}
+                      >
+                        Pending Review Only ({stats.pendingQuotes + stats.pendingBookings})
+                      </button>
+                    </div>
+
+                    <input
+                      type="search"
+                      className="nuru-input"
+                      aria-label="Search incoming quote and booking requests"
+                      placeholder="Search ref, name, phone, or route..."
+                      value={inboxSearch}
+                      onChange={(e) => setInboxSearch(e.target.value)}
+                      style={{ maxWidth: '300px', padding: '9px 12px' }}
+                    />
+                  </div>
+
+                  <div
+                    className="ops-meta"
+                    style={{ fontVariantNumeric: 'tabular-nums', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}
+                  >
+                    <span>
+                      Showing {filteredIncomingRequests.length} of {incomingRequests.length} customer submissions (newest first)
+                    </span>
+                    <span>Auto-synced in real time from customer quote &amp; pickup forms</span>
+                  </div>
+
+                  {filteredIncomingRequests.length === 0 ? (
+                    <div className="ops-item">
+                      <div className="ops-item-title">
+                        {incomingRequests.length === 0
+                          ? 'No incoming quote or booking requests yet'
+                          : 'No submissions match your current filters'}
+                      </div>
+                      <p className="ops-meta">
+                        {incomingRequests.length === 0
+                          ? 'When a customer submits a quote request or books a pickup on the website, it will appear here automatically with full route, contact, and pricing details.'
+                          : 'Clear your search query or switch back to All Requests to see every customer submission.'}
+                      </p>
+                      {incomingRequests.length > 0 && (
+                        <div className="ops-btn-row">
+                          <button
+                            type="button"
+                            className="ops-btn-secondary"
+                            onClick={() => {
+                              setInboxTypeFilter('all');
+                              setInboxStatusFilter('all');
+                              setInboxSearch('');
+                            }}
+                          >
+                            Reset Filters
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    filteredIncomingRequests.map((entry) => {
+                      const statusClass = entry.status.replace(/\s+/g, '');
+                      const typeLabel = entry.kind === 'quote' ? 'Quote Request' : 'Pickup Booking';
+                      return (
+                        <div key={`${entry.kind}-${entry.refCode}`} className="ops-item">
+                          <div className="ops-item-head">
+                            <div>
+                              <div className="ops-item-title" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                {entry.refCode}
+                                {entry.kind === 'booking'
+                                  ? ` / ${entry.booking.trackingNumber}`
+                                  : entry.quote.convertedTrackingNumber
+                                  ? ` / ${entry.quote.convertedTrackingNumber}`
+                                  : ''}{' '}
+                                · {entry.customerName} ({entry.phone})
+                              </div>
+                              <div className="ops-meta" style={{ marginTop: '3px', fontVariantNumeric: 'tabular-nums' }}>
+                                <span>{typeLabel}</span>
+                                <span aria-hidden="true"> · </span>
+                                <span>Submitted {entry.submittedLabel}</span>
+                                {entry.kind === 'booking' && (
+                                  <>
+                                    <span aria-hidden="true"> · </span>
+                                    <span>
+                                      Pickup scheduled: {entry.booking.date} at {entry.booking.time}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <span className={`ops-status ${statusClass}`}>{entry.status}</span>
+                          </div>
+
+                          <div className="ops-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {[
+                              entry.service,
+                              entry.routeLabel,
+                              entry.priceKes > 0
+                                ? `${entry.kind === 'quote' && entry.quote.quotedPriceKes > 0 ? 'Quoted' : 'Est'}: Ksh ${entry.priceKes.toLocaleString()}`
+                                : 'Price pending quote',
+                            ].join(' · ')}
+                          </div>
+
+                          <div className="ops-meta">
+                            {entry.notes ? `Details: ${entry.notes}` : 'No additional notes provided.'}
+                          </div>
+
+                          {entry.kind === 'quote' ? (
+                            <div className="ops-btn-row">
+                              <button
+                                type="button"
+                                className="ops-btn-primary"
+                                onClick={() => jumpToItem('quotes', entry.id)}
+                              >
+                                Review in Quotes →
+                              </button>
+                              {!entry.quote.convertedTrackingNumber ? (
+                                <button
+                                  type="button"
+                                  className="ops-btn-gold"
+                                  disabled={busyKey === `inbox-conv-${entry.quote.quoteRef}`}
+                                  onClick={async () => {
+                                    setBusyKey(`inbox-conv-${entry.quote.quoteRef}`);
+                                    try {
+                                      const code = await convertQuoteToShipmentAdmin(entry.quote);
+                                      onAddRecentTrack(code);
+                                      flashNotice(
+                                        `Approved ${entry.quote.quoteRef} and created tracking ${code}.`
+                                      );
+                                    } catch (err) {
+                                      flashNotice(
+                                        err instanceof Error ? err.message : 'Could not convert quote.'
+                                      );
+                                    } finally {
+                                      setBusyKey('');
+                                    }
+                                  }}
+                                >
+                                  Approve &amp; Convert to Tracking
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="ops-btn-secondary"
+                                  onClick={() => onQuickTrack(entry.quote.convertedTrackingNumber)}
+                                >
+                                  View Tracking ({entry.quote.convertedTrackingNumber})
+                                </button>
+                              )}
+                              <a
+                                className="wa-btn"
+                                style={{ marginTop: 0 }}
+                                href={buildCustomerQuoteWhatsAppUrl(entry.quote)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                WhatsApp Customer
+                              </a>
+                            </div>
+                          ) : (
+                            <div className="ops-btn-row">
+                              {entry.booking.status === 'Pending Approval' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ops-btn-gold"
+                                    disabled={busyKey === `inbox-app-${entry.booking.bookingRef}`}
+                                    onClick={async () => {
+                                      setBusyKey(`inbox-app-${entry.booking.bookingRef}`);
+                                      try {
+                                        await approveBookingAdmin(entry.booking);
+                                        flashNotice(
+                                          `Approved ${entry.booking.bookingRef} (${entry.booking.trackingNumber}).`
+                                        );
+                                      } catch (err) {
+                                        flashNotice(
+                                          err instanceof Error ? err.message : 'Could not approve booking.'
+                                        );
+                                      } finally {
+                                        setBusyKey('');
+                                      }
+                                    }}
+                                  >
+                                    Approve Booking
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ops-btn-danger"
+                                    disabled={busyKey === `inbox-dec-${entry.booking.bookingRef}`}
+                                    onClick={async () => {
+                                      setBusyKey(`inbox-dec-${entry.booking.bookingRef}`);
+                                      try {
+                                        await declineBookingAdmin(
+                                          entry.booking,
+                                          'Declined during staff review.'
+                                        );
+                                        flashNotice(`Declined ${entry.booking.bookingRef}.`);
+                                      } catch (err) {
+                                        flashNotice(
+                                          err instanceof Error ? err.message : 'Could not decline booking.'
+                                        );
+                                      } finally {
+                                        setBusyKey('');
+                                      }
+                                    }}
+                                  >
+                                    Decline
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                className="ops-btn-primary"
+                                onClick={() => jumpToItem('shipments', entry.id)}
+                              >
+                                Manage Shipment →
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                onClick={() => onQuickTrack(entry.booking.trackingNumber)}
+                              >
+                                Preview Tracking ({entry.booking.trackingNumber})
+                              </button>
+                              <a
+                                className="wa-btn"
+                                style={{ marginTop: 0 }}
+                                href={buildCustomerBookingWhatsAppUrl(entry.booking)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                WhatsApp Customer
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'quotes' && (
+                <div className="ops-list">
+                  {quotes.length === 0 ? (
+                    <p style={{ color: '#666' }}>
+                      No quote requests yet. Submit one in &quot;Get a Free Quote&quot; above to see it here.
+                    </p>
+                  ) : (
+                    quotes.map((q) => {
+                      const draft = quoteDrafts[q.quoteRef] || {
+                        status: q.status,
+                        quotedPriceKes: q.quotedPriceKes > 0 ? String(q.quotedPriceKes) : '',
+                        staffNote: q.staffNote || '',
+                      };
+                      const statusClass = q.status.replace(/\s+/g, '');
+                      const cardId = `quote-card-${q.quoteRef}`;
+                      return (
+                        <div
+                          key={q.quoteRef}
+                          id={cardId}
+                          className="ops-item"
+                          style={
+                            focusedItemId === cardId
+                              ? { outline: '2px solid #3479f6', outlineOffset: '2px' }
+                              : undefined
+                          }
+                        >
+                          <div className="ops-item-head">
+                            <div className="ops-item-title">
+                              {q.quoteRef} • {q.name} ({q.phone})
+                            </div>
+                            <span className={`ops-status ${statusClass}`}>{q.status}</span>
+                          </div>
+                          <div className="ops-meta">
+                            {[
+                              q.service,
+                              q.from || q.to ? `${q.from || 'Origin TBD'} → ${q.to || 'Destination TBD'}` : '',
+                              q.estimatedPriceKes > 0
+                                ? `Calc Est: Ksh ${q.estimatedPriceKes.toLocaleString()}`
+                                : '',
+                              q.convertedTrackingNumber ? `Tracking: ${q.convertedTrackingNumber}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join('  •  ')}
+                          </div>
+                          <div className="ops-meta">
+                            {q.notes ? `Client notes: ${q.notes}` : 'No additional client notes.'}
+                          </div>
+
+                          <div className="ops-controls">
+                            <select
+                              className="nuru-input"
+                              value={draft.status}
+                              onChange={(e) =>
+                                setQuoteDrafts((prev) => ({
+                                  ...prev,
+                                  [q.quoteRef]: { ...draft, status: e.target.value as QuoteStatus },
+                                }))
+                              }
+                            >
+                              {QUOTE_STATUSES.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              className="nuru-input"
+                              type="number"
+                              min="0"
+                              placeholder="Quoted price (KES)"
+                              value={draft.quotedPriceKes}
+                              onChange={(e) =>
+                                setQuoteDrafts((prev) => ({
+                                  ...prev,
+                                  [q.quoteRef]: { ...draft, quotedPriceKes: e.target.value },
+                                }))
+                              }
+                            />
+                            <input
+                              className="nuru-input"
+                              type="text"
+                              placeholder="Staff note / quote terms"
+                              value={draft.staffNote}
+                              onChange={(e) =>
+                                setQuoteDrafts((prev) => ({
+                                  ...prev,
+                                  [q.quoteRef]: { ...draft, staffNote: e.target.value },
+                                }))
+                              }
+                            />
+                          </div>
+
+                          <div className="ops-btn-row">
+                            <button
+                              type="button"
+                              className="ops-btn-primary"
+                              disabled={busyKey === `save-qt-${q.quoteRef}`}
+                              onClick={async () => {
+                                setBusyKey(`save-qt-${q.quoteRef}`);
+                                try {
+                                  await updateQuoteAdmin(q.quoteRef, {
+                                    status: draft.status,
+                                    quotedPriceKes: Number(draft.quotedPriceKes || 0),
+                                    staffNote: draft.staffNote,
+                                  });
+                                  flashNotice(`Updated ${q.quoteRef}.`);
+                                } catch (err) {
+                                  flashNotice(err instanceof Error ? err.message : 'Could not update quote.');
+                                } finally {
+                                  setBusyKey('');
+                                }
+                              }}
+                            >
+                              Save Quote Update
+                            </button>
+                            <a
+                              className="wa-btn"
+                              style={{ marginTop: 0 }}
+                              href={buildCustomerQuoteWhatsAppUrl({
+                                ...q,
+                                quotedPriceKes: Number(draft.quotedPriceKes || q.quotedPriceKes || 0),
+                                staffNote: draft.staffNote,
+                              })}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              WhatsApp Customer
+                            </a>
+                            {!q.convertedTrackingNumber ? (
+                              <button
+                                type="button"
+                                className="ops-btn-gold"
+                                disabled={busyKey === `conv-qt-${q.quoteRef}`}
+                                onClick={async () => {
+                                  setBusyKey(`conv-qt-${q.quoteRef}`);
+                                  try {
+                                    const code = await convertQuoteToShipmentAdmin(q);
+                                    onAddRecentTrack(code);
+                                    flashNotice(`Approved ${q.quoteRef} and created shipment ${code}.`);
+                                  } catch (err) {
+                                    flashNotice(err instanceof Error ? err.message : 'Could not convert quote.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                              >
+                                Approve &amp; Convert to Tracking
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                onClick={() => onQuickTrack(q.convertedTrackingNumber)}
+                              >
+                                View Tracking ({q.convertedTrackingNumber})
+                              </button>
+                            )}
+                          </div>
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
                         </div>
                         <div className="ops-btn-row">
                           <button type="button" className="ops-btn-primary" disabled={busyKey === `save-qt-${q.quoteRef}`} onClick={async () => { setBusyKey(`save-qt-${q.quoteRef}`); try { await updateQuoteAdmin(q.quoteRef, { status: draft.status, quotedPriceKes: Number(draft.quotedPriceKes || 0), staffNote: draft.staffNote }); flashNotice(`Updated ${q.quoteRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not update quote.'); } finally { setBusyKey(''); } }}>Save Quote Update</button>
@@ -404,6 +1227,7 @@ export function OperationsPortal({
               )}
               {activeTab === 'shipments' && (
                 <div className="ops-list">
+<<<<<<< HEAD
                   {shipments.length === 0 ? <p style={{ color: '#666' }}>No shipments yet.</p> : shipments.map((s) => {
                     const bk = bookingsByTrack.get(s.trackingNumber);
                     const draft = shipDrafts[s.trackingNumber] || { status: s.approved && SHIPMENT_STATUSES.includes(s.status) ? s.status : 'Order Received', location: s.to, eta: s.eta, statusDetail: '' };
@@ -417,6 +1241,38 @@ export function OperationsPortal({
                             <button type="button" className="ops-btn-gold" disabled={busyKey === `app-${bk.bookingRef}`} onClick={async () => { setBusyKey(`app-${bk.bookingRef}`); try { await approveBookingAdmin(bk); flashNotice(`Approved ${bk.bookingRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not approve.'); } finally { setBusyKey(''); } }}>Approve Booking</button>
                             <button type="button" className="ops-btn-danger" disabled={busyKey === `dec-${bk.bookingRef}`} onClick={async () => { setBusyKey(`dec-${bk.bookingRef}`); try { await declineBookingAdmin(bk, 'Declined during staff review.'); flashNotice(`Declined ${bk.bookingRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not decline.'); } finally { setBusyKey(''); } }}>Decline Booking</button>
                             <button type="button" className="ops-btn-secondary" onClick={() => onQuickTrack(s.trackingNumber)}>Preview in Tracker →</button>
+=======
+                  {shipments.length === 0 ? (
+                    <p style={{ color: '#666' }}>No shipments recorded yet.</p>
+                  ) : (
+                    shipments.map((s) => {
+                      const bk = bookingsByTrack.get(s.trackingNumber);
+                      const draft = shipDrafts[s.trackingNumber] || {
+                        status: s.approved && SHIPMENT_STATUSES.includes(s.status) ? s.status : 'Order Received',
+                        location: s.to,
+                        eta: s.eta,
+                        statusDetail: '',
+                      };
+                      const shipCardId = `shipment-card-${s.trackingNumber}`;
+                      return (
+                        <div
+                          key={s.trackingNumber}
+                          id={shipCardId}
+                          className="ops-item"
+                          style={
+                            focusedItemId === shipCardId
+                              ? { outline: '2px solid #3479f6', outlineOffset: '2px' }
+                              : undefined
+                          }
+                        >
+                          <div className="ops-item-head">
+                            <div className="ops-item-title">
+                              {s.trackingNumber} • {s.from} → {s.to}
+                            </div>
+                            <span className={`ops-status ${s.status.replace(/\s+/g, '')}`}>
+                              {s.status}
+                            </span>
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
                           </div>
                         ) : s.approved ? (
                           <>
@@ -437,9 +1293,13 @@ export function OperationsPortal({
                   })}
                 </div>
               )}
+<<<<<<< HEAD
               {activeTab === 'vehicles' && (
                 <div className="ops-list"><div className="ops-item"><p className="ops-meta">Vehicle management unlocked! Add / Edit / Delete in Cars for Sale.</p><div className="ops-btn-row"><button type="button" className="ops-btn-primary" onClick={onOpenVehicleManager}>Open Add / Edit Vehicle Form →</button></div></div></div>
               )}
+=======
+
+>>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {activeTab === 'security' && (
                 <div className="ops-list">
                   {securityErr && <div className="ops-error">{securityErr}</div>}
