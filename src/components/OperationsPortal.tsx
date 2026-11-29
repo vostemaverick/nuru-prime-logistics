@@ -55,6 +55,8 @@ interface OperationsPortalProps {
   authNotice: string;
   onClearAuthNotice: () => void;
   onRefreshAuth?: () => Promise<void>;
+vehicles: any[];
+onOpenVehicleManager: () => void;
 }
 
 type OpsTab = 'inbox' | 'quotes' | 'shipments' | 'security';
@@ -153,35 +155,18 @@ function PasswordStrengthMeter({ password, labelPrefix = 'Password strength' }: 
 }
 
 export function OperationsPortal({
-<<<<<<< HEAD
   user, isAdmin, authReady, vehicles, onQuickTrack, onAddRecentTrack, onOpenVehicleManager, authNotice, onClearAuthNotice, onRefreshAuth,
-=======
-  user,
-  isAdmin,
-  authReady,
-  onQuickTrack,
-  onAddRecentTrack,
-  authNotice,
-  onClearAuthNotice,
-  onRefreshAuth,
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 }: OperationsPortalProps) {
   const [activeTab, setActiveTab] = useState<OpsTab>('inbox');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [shipments, setShipments] = useState<Shipment[]>([]);
-<<<<<<< HEAD
   const [authMode, setAuthMode] = useState<'email' | 'reset'>('email');
   const [authAction, setAuthAction] = useState<'email' | 'reset' | 'verify' | null>(null);
-=======
   const [inboxTypeFilter, setInboxTypeFilter] = useState<InboxTypeFilter>('all');
   const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>('all');
   const [inboxSearch, setInboxSearch] = useState('');
   const [focusedItemId, setFocusedItemId] = useState('');
-
-  const [authMode, setAuthMode] = useState<'google' | 'email' | 'reset'>('google');
-  const [authAction, setAuthAction] = useState<'google' | 'email' | 'reset' | 'verify' | null>(null);
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
   const [emailInput, setEmailInput] = useState('');
   const [passInput, setPassInput] = useState('');
   const [authError, setAuthError] = useState('');
