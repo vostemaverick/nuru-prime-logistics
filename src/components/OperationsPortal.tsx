@@ -55,8 +55,6 @@ interface OperationsPortalProps {
   authNotice: string;
   onClearAuthNotice: () => void;
   onRefreshAuth?: () => Promise<void>;
-vehicles: any[];
-onOpenVehicleManager: () => void;
 }
 
 type OpsTab = 'inbox' | 'quotes' | 'shipments' | 'security';
@@ -155,7 +153,14 @@ function PasswordStrengthMeter({ password, labelPrefix = 'Password strength' }: 
 }
 
 export function OperationsPortal({
-  user, isAdmin, authReady, vehicles, onQuickTrack, onAddRecentTrack, onOpenVehicleManager, authNotice, onClearAuthNotice, onRefreshAuth,
+  user,
+  isAdmin,
+  authReady,
+  onQuickTrack,
+  onAddRecentTrack,
+  authNotice,
+  onClearAuthNotice,
+  onRefreshAuth,
 }: OperationsPortalProps) {
   const [activeTab, setActiveTab] = useState<OpsTab>('inbox');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);

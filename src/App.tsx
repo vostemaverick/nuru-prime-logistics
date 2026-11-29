@@ -7,7 +7,6 @@ import {
   checkUserIsAdmin,
   createCustomerBooking,
   createCustomerQuote,
-  seedInitialCatalogForAdmin,
   trackShipmentByCode,
 } from './lib/logisticsDb.ts';
 import type { QuoteEstimate, Shipment } from './types.ts';
@@ -60,7 +59,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'Can I track my parcel?',
-    a: 'Yes. Use the Tracking section above with sample codes like NURU123, NURU456, or the live tracking number created when you book a pickup.',
+    a: 'Yes. Use the Tracking section above with the tracking number created when you book a pickup or receive an approved shipment code.',
   },
   {
     q: 'How do I pay?',
@@ -77,7 +76,7 @@ export default function App() {
 
   // Tracking state
   const [trackInput, setTrackInput] = useState('');
-  const [trackChips, setTrackChips] = useState<string[]>(['NURU123', 'NURU456', 'NURU789']);
+  const [trackChips, setTrackChips] = useState<string[]>([]);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [trackedShipment, setTrackedShipment] = useState<Shipment | null>(null);
   const [trackError, setTrackError] = useState('');
@@ -147,19 +146,11 @@ export default function App() {
     const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       if (nextUser) {
-        let adminFlag = false;
         try {
-          adminFlag = await checkUserIsAdmin(nextUser);
+          const adminFlag = await checkUserIsAdmin(nextUser);
           setIsAdmin(adminFlag);
         } catch {
           setIsAdmin(false);
-        }
-        if (adminFlag) {
-          try {
-            await seedInitialCatalogForAdmin();
-          } catch {
-            // Non-fatal: catalog seeding will retry on next session if offline
-          }
         }
       } else {
         setIsAdmin(false);
@@ -179,19 +170,11 @@ export default function App() {
     const refreshedUser = auth.currentUser;
     setUser(refreshedUser);
     if (refreshedUser) {
-      let adminFlag = false;
       try {
-        adminFlag = await checkUserIsAdmin(refreshedUser);
+        const adminFlag = await checkUserIsAdmin(refreshedUser);
         setIsAdmin(adminFlag);
       } catch {
         setIsAdmin(false);
-      }
-      if (adminFlag) {
-        try {
-          await seedInitialCatalogForAdmin();
-        } catch {
-          // Non-fatal: catalog seeding will retry on next session
-        }
       }
     }
   }
@@ -212,7 +195,7 @@ export default function App() {
     setTrackError('');
 
     if (!code) {
-      setTrackError('Please enter a tracking number such as NURU123, or book a pickup to generate a live code.');
+      setTrackError('Please enter your tracking number, or book a pickup below to generate a live code.');
       return;
     }
 
@@ -221,7 +204,7 @@ export default function App() {
       const shipment = await trackShipmentByCode(code);
       if (!shipment) {
         setTrackError(
-          `No shipment found for tracking number "${code}". Try NURU123, NURU456, NURU789, or book a pickup below to generate a live tracking reference.`
+          `No shipment found for tracking number "${code}". Double-check your code or book a pickup below to generate a live tracking reference.`
         );
       } else {
         setTrackedShipment(shipment);
@@ -702,7 +685,7 @@ export default function App() {
         <div className="box">
           <input
             className="nuru-input"
-            placeholder="Enter Tracking Number e.g. NURU123"
+            placeholder="Enter Tracking Number"
             value={trackInput}
             onChange={(e) => setTrackInput(e.target.value)}
             onKeyDown={(e) => {
@@ -712,19 +695,21 @@ export default function App() {
               }
             }}
           />
-          <div className="quick-chips">
-            <span>Sample shipments:</span>
-            {trackChips.map((code) => (
-              <button
-                key={code}
-                type="button"
-                className="chip-btn"
-                onClick={() => void runTrack(code)}
-              >
-                {code}
-              </button>
-            ))}
-          </div>
+          {trackChips.length > 0 && (
+            <div className="quick-chips">
+              <span>Your tracking codes:</span>
+              {trackChips.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => void runTrack(code)}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+          )}
           <button
             type="button"
             className="nuru-btn"

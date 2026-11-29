@@ -29,69 +29,6 @@ import type {
 
 export const WHATSAPP_NUMBER = '254116216899';
 
-export const DEFAULT_SHIPMENTS: Shipment[] = [
-  {
-    trackingNumber: 'NURU123',
-    bookingRef: '',
-    approved: true,
-    service: 'Logistics and Shipping',
-    from: 'Nairobi',
-    to: 'Mombasa',
-    weightKg: 18,
-    estimatedPriceKes: 2450,
-    status: 'In Transit',
-    statusDetail: 'Parcel cleared Nairobi dispatch hub and is en route along the Mombasa corridor.',
-    eta: '1-2 business days',
-    updatedAtLabel: 'Today, 09:40 EAT',
-    milestones: [
-      { label: 'Order Received', location: 'Nairobi Hub', time: 'Yesterday, 14:15 EAT', done: true },
-      { label: 'Picked Up & Inspected', location: 'Westlands, Nairobi', time: 'Yesterday, 17:05 EAT', done: true },
-      { label: 'In Transit', location: 'Mtito Andei Corridor', time: 'Today, 09:40 EAT', done: true },
-      { label: 'Out for Delivery', location: 'Mombasa Hub', time: 'Pending', done: false },
-    ],
-  },
-  {
-    trackingNumber: 'NURU456',
-    bookingRef: '',
-    approved: true,
-    service: 'Import and Export Support',
-    from: 'Dubai (Jebel Ali)',
-    to: 'Nairobi ICD',
-    weightKg: 120,
-    estimatedPriceKes: 48500,
-    status: 'Customs Clearance',
-    statusDetail: 'Import documentation lodged with customs; inspection and release in progress.',
-    eta: '2-3 business days',
-    updatedAtLabel: 'Today, 11:10 EAT',
-    milestones: [
-      { label: 'Supplier Dispatch', location: 'Dubai, UAE', time: '5 days ago', done: true },
-      { label: 'Port Arrival', location: 'Mombasa Port', time: '2 days ago', done: true },
-      { label: 'Customs Clearance', location: 'Nairobi ICD', time: 'Today, 11:10 EAT', done: true },
-      { label: 'Final Door Delivery', location: 'Nairobi CBD', time: 'Pending', done: false },
-    ],
-  },
-  {
-    trackingNumber: 'NURU789',
-    bookingRef: '',
-    approved: true,
-    service: 'Supply of Goods',
-    from: 'Nairobi',
-    to: 'Chuka',
-    weightKg: 45,
-    estimatedPriceKes: 4100,
-    status: 'Delivered',
-    statusDetail: 'Shipment delivered and signed off at destination.',
-    eta: 'Delivered',
-    updatedAtLabel: 'Yesterday, 16:20 EAT',
-    milestones: [
-      { label: 'Order Received', location: 'Nairobi Warehouse', time: '2 days ago, 08:30 EAT', done: true },
-      { label: 'Dispatched', location: 'Thika Highway Hub', time: '2 days ago, 12:15 EAT', done: true },
-      { label: 'Arrived Local Hub', location: 'Chuka Town', time: 'Yesterday, 10:00 EAT', done: true },
-      { label: 'Delivered', location: 'Chuka Recipient', time: 'Yesterday, 16:20 EAT', done: true },
-    ],
-  },
-];
-
 export function cleanStr(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
@@ -284,62 +221,15 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   }
 }
 
-export async function seedInitialCatalogForAdmin(): Promise<void> {
-  if (!db) return;
-  try {
-    for (const s of DEFAULT_SHIPMENTS) {
-      const ref = doc(db, 'shipments', s.trackingNumber);
-      const existing = await getDoc(ref);
-      if (!existing.exists()) {
-        await setDoc(ref, {
-          trackingNumber: s.trackingNumber,
-          bookingRef: s.bookingRef,
-          approved: s.approved,
-          service: s.service,
-          from: s.from,
-          to: s.to,
-          weightKg: s.weightKg,
-          estimatedPriceKes: s.estimatedPriceKes,
-          status: s.status,
-          statusDetail: s.statusDetail,
-          eta: s.eta,
-          updatedAtLabel: s.updatedAtLabel,
-          milestones: s.milestones,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'shipments');
-  }
-}
-
 /* ---------- Public Tracking & Customer Intake ---------- */
 export async function trackShipmentByCode(rawCode: string): Promise<Shipment | null> {
   const code = cleanStr(rawCode, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  if (!code) return null;
-  if (!db) {
-    return DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code) || null;
-  }
+  if (!code || !db) return null;
   const path = `shipments/${code}`;
   try {
     const snap = await getDoc(doc(db, 'shipments', code));
-    if (snap.exists()) {
-      return snap.data() as Shipment;
-    }
-    const fallback = DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code);
-    return fallback || null;
+    return snap.exists() ? (snap.data() as Shipment) : null;
   } catch (error) {
-    const msg = (error instanceof Error ? error.message : String(error || '')).toLowerCase();
-    const errCode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code || '').toLowerCase()
-        : '';
-    if (msg.includes('offline') || errCode === 'unavailable' || errCode === 'deadline-exceeded') {
-      const fallback = DEFAULT_SHIPMENTS.find((s) => s.trackingNumber === code);
-      if (fallback) return fallback;
-    }
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
