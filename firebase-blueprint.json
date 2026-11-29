@@ -2,25 +2,25 @@
   "entities": {
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Authorized staff administrator UID record for Nuru Prime Logistics operations.",
+      "description": "Authorized staff administrator record for Nuru Prime Logistics operations.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Firebase Authentication UID of the staff member.",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
         "email": {
           "type": "string",
           "format": "email",
           "description": "Verified staff email address.",
+          "minLength": 3,
           "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["staff administrator"],
+          "description": "Fixed staff administrator role."
         },
         "addedBy": {
           "type": "string",
           "description": "UID of the primary owner who added this staff admin.",
+          "minLength": 1,
           "maxLength": 128
         },
         "createdAt": {
@@ -29,7 +29,7 @@
           "description": "Server timestamp when the admin record was created."
         }
       },
-      "required": ["uid", "email", "addedBy", "createdAt"]
+      "required": ["email", "role", "addedBy", "createdAt"]
     },
     "StaffSecurity": {
       "title": "StaffSecurity",

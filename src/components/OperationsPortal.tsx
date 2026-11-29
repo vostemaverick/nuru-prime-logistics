@@ -153,9 +153,6 @@ function PasswordStrengthMeter({ password, labelPrefix = 'Password strength' }: 
 }
 
 export function OperationsPortal({
-<<<<<<< HEAD
-  user, isAdmin, authReady, vehicles, onQuickTrack, onAddRecentTrack, onOpenVehicleManager, authNotice, onClearAuthNotice, onRefreshAuth,
-=======
   user,
   isAdmin,
   authReady,
@@ -164,24 +161,18 @@ export function OperationsPortal({
   authNotice,
   onClearAuthNotice,
   onRefreshAuth,
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 }: OperationsPortalProps) {
   const [activeTab, setActiveTab] = useState<OpsTab>('inbox');
   const [quotes, setQuotes] = useState<QuoteRecord[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
   const [shipments, setShipments] = useState<Shipment[]>([]);
-<<<<<<< HEAD
-  const [authMode, setAuthMode] = useState<'email' | 'reset'>('email');
-  const [authAction, setAuthAction] = useState<'email' | 'reset' | 'verify' | null>(null);
-=======
   const [inboxTypeFilter, setInboxTypeFilter] = useState<InboxTypeFilter>('all');
   const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>('all');
   const [inboxSearch, setInboxSearch] = useState('');
   const [focusedItemId, setFocusedItemId] = useState('');
 
-  const [authMode, setAuthMode] = useState<'google' | 'email' | 'reset'>('google');
-  const [authAction, setAuthAction] = useState<'google' | 'email' | 'reset' | 'verify' | null>(null);
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
+  const [authMode, setAuthMode] = useState<'email' | 'reset'>('email');
+  const [authAction, setAuthAction] = useState<'email' | 'reset' | 'verify' | null>(null);
   const [emailInput, setEmailInput] = useState('');
   const [passInput, setPassInput] = useState('');
   const [authError, setAuthError] = useState('');
@@ -234,15 +225,6 @@ export function OperationsPortal({
     return map;
   }, [bookings]);
 
-<<<<<<< HEAD
-  const stats = useMemo(() => ({
-    pendingQuotes: quotes.filter((q) => q.status === 'Pending Approval').length,
-    pendingBookings: bookings.filter((b) => b.status === 'Pending Approval').length,
-    activeShipments: shipments.filter((s) => s.approved && s.status !== 'Delivered').length,
-    totalBookings: bookings.length,
-    availableVehicles: vehicles.filter((v) => v.status === 'Available').length,
-  }), [quotes, bookings, shipments, vehicles]);
-=======
   const stats = useMemo(
     () => ({
       pendingQuotes: quotes.filter((q) => q.status === 'Pending Approval').length,
@@ -252,7 +234,6 @@ export function OperationsPortal({
     }),
     [quotes, bookings, shipments]
   );
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 
   const incomingRequests = useMemo<IncomingRequestEntry[]>(() => {
     const quoteItems: IncomingRequestEntry[] = quotes.map((q) => ({
@@ -349,6 +330,13 @@ export function OperationsPortal({
     try {
       const cred = await signInWithEmailAndPassword(auth, trimmedEmail, passInput);
       setPassInput('');
+      if (!cred.user.emailVerified) {
+        setAuthSuccess('Signed in, but email not verified. Please verify your email, then Refresh Access.');
+        return;
+      }
+      if (cred.user.email === PRIMARY_OWNER_EMAIL) {
+        return;
+      }
       if (!db) throw new Error('Firestore not initialized');
       const snap = await getDoc(doc(db, 'admins', cred.user.uid));
       const data = snap.data();
@@ -356,9 +344,6 @@ export function OperationsPortal({
         await signOut(auth);
         setAuthError('Access denied: this account is not a staff administrator. Ask the owner to add you in Firestore /admins.');
         return;
-      }
-      if (!cred.user.emailVerified) {
-        setAuthSuccess('Signed in, but email not verified. Please verify your email, then Refresh Access.');
       }
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err));
@@ -395,13 +380,6 @@ export function OperationsPortal({
   }
 
   async function handleSignOut() {
-<<<<<<< HEAD
-    if (auth) await signOut(auth);
-    setActiveTab('quotes'); setVisibleRecoveryCodes([]); setAuthError(''); setAuthSuccess('');
-  }
-
-  async function refreshSecurityDoc() { const d = await getStaffSecurityDoc(); setSecurityDoc(d); }
-=======
     if (auth) {
       await signOut(auth);
     }
@@ -501,7 +479,6 @@ export function OperationsPortal({
     const docData = await getStaffSecurityDoc();
     setSecurityDoc(docData);
   }
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
 
   async function handleSetupPasscode(e: React.FormEvent) {
     e.preventDefault(); setSecurityErr('');
@@ -563,66 +540,10 @@ export function OperationsPortal({
           ) : !user ? (
             <div className="ops-auth">
               <h3>Staff Sign In</h3>
-<<<<<<< HEAD
               <p>Sign in with your staff Email &amp; Password. Your account must have role <b>staff administrator</b> in Firestore.</p>
               {!firebaseConfigStatus.ok && <div className="ops-error">{firebaseConfigStatus.error || `Missing Firebase config: ${firebaseConfigStatus.missingFields.join(', ')}.`}</div>}
               {(authError || authNotice) && <div className="ops-error">{authError || authNotice}</div>}
               {authSuccess && <div className="success-box" style={{ textAlign: 'left' }}><p style={{ marginTop: 0 }}>{authSuccess}</p></div>}
-=======
-              <p>
-                Sign in with your authorized Google account to review customer quotes, approve pickup bookings, and update shipment milestones.
-              </p>
-
-              {!firebaseConfigStatus.ok && (
-                <div className="ops-error">
-                  {firebaseConfigStatus.error ||
-                    `Missing Firebase configuration: ${firebaseConfigStatus.missingFields.join(', ')}.`}
-                </div>
-              )}
-              {(authError || authNotice) && (
-                <div className="ops-error">{authError || authNotice}</div>
-              )}
-              {authSuccess && (
-                <div className="success-box" style={{ textAlign: 'left' }}>
-                  <p style={{ marginTop: 0 }}>{authSuccess}</p>
-                </div>
-              )}
-
-              <button
-                type="button"
-                className="nuru-btn"
-                disabled={authBusy}
-                onClick={handleGoogleSignIn}
-              >
-                {authBusy && authAction === 'google' ? 'Signing in...' : 'Sign in with Google'}
-              </button>
-
-              <div className="ops-btn-row" style={{ justifyContent: 'space-between' }}>
-                <button
-                  type="button"
-                  className="ops-link-btn"
-                  onClick={() => {
-                    setAuthError('');
-                    setAuthSuccess('');
-                    setAuthMode(authMode === 'email' ? 'google' : 'email');
-                  }}
-                >
-                  {authMode === 'email' ? 'Hide Email Sign In' : 'Use Email & Password'}
-                </button>
-                <button
-                  type="button"
-                  className="ops-link-btn"
-                  onClick={() => {
-                    setAuthError('');
-                    setAuthSuccess('');
-                    setAuthMode(authMode === 'reset' ? 'google' : 'reset');
-                  }}
-                >
-                  {authMode === 'reset' ? 'Back to Sign In Options' : 'Forgot Password?'}
-                </button>
-              </div>
-
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {authMode === 'email' && (
                 <form className="nuru-form" onSubmit={handleEmailSignIn} style={{ padding: 0, background: 'none' }}>
                   <input className="nuru-input" type="email" placeholder="Staff email address" value={emailInput} onChange={(e) => setEmailInput(e.target.value)} required />
@@ -666,13 +587,10 @@ export function OperationsPortal({
             </div>
           ) : (
             <div>
-<<<<<<< HEAD
-              <div className="ops-topbar"><div><h3>Operations Dashboard</h3><span className="ops-meta">Signed in as {user.email} • Role: staff administrator</span></div><div className="ops-topbar-actions"><button type="button" className="ops-btn-secondary" onClick={handleSignOut}>Sign Out</button></div></div>
-=======
               <div className="ops-topbar">
                 <div>
                   <h3>Operations Dashboard</h3>
-                  <span className="ops-meta">Signed in as {user.email}</span>
+                  <span className="ops-meta">Signed in as {user.email} • Role: staff administrator</span>
                 </div>
                 <div className="ops-topbar-actions">
                   <button
@@ -689,18 +607,10 @@ export function OperationsPortal({
                 </div>
               </div>
 
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {visibleRecoveryCodes.length > 0 && (
                 <div className="recovery-banner"><h4>Save Your One-Time Recovery Codes</h4><p>Store these safely.</p><div className="recovery-codes-grid">{visibleRecoveryCodes.map((code) => <div key={code} className="recovery-code-pill">{code}</div>)}</div><div className="ops-btn-row"><button type="button" className="ops-btn-gold" onClick={handleCopyRecoveryCodes}>Copy All Codes</button><button type="button" className="ops-btn-secondary" onClick={() => setVisibleRecoveryCodes([])}>I Saved Them</button></div></div>
               )}
               <div className="ops-kpis">
-<<<<<<< HEAD
-                <div className="ops-kpi"><strong>{stats.pendingQuotes}</strong><span>Pending Quotes</span></div>
-                <div className="ops-kpi"><strong>{stats.pendingBookings}</strong><span>Pending Bookings</span></div>
-                <div className="ops-kpi"><strong>{stats.activeShipments}</strong><span>Approved Active</span></div>
-                <div className="ops-kpi"><strong>{stats.totalBookings}</strong><span>Total Bookings</span></div>
-                <div className="ops-kpi"><strong>{stats.availableVehicles}</strong><span>Available Vehicles</span></div>
-=======
                 <div className="ops-kpi">
                   <strong>{stats.pendingQuotes}</strong>
                   <span>Pending Quotes</span>
@@ -717,30 +627,8 @@ export function OperationsPortal({
                   <strong>{stats.totalBookings}</strong>
                   <span>Total Bookings</span>
                 </div>
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               </div>
               <div className="ops-tabs">
-<<<<<<< HEAD
-                <button type="button" className={`ops-tab ${activeTab === 'quotes' ? 'active' : ''}`} onClick={() => setActiveTab('quotes')}>Quote Requests</button>
-                <button type="button" className={`ops-tab ${activeTab === 'shipments' ? 'active' : ''}`} onClick={() => setActiveTab('shipments')}>Shipments &amp; Bookings</button>
-                <button type="button" className={`ops-tab ${activeTab === 'vehicles' ? 'active' : ''}`} onClick={() => setActiveTab('vehicles')}>Vehicle Inventory</button>
-                <button type="button" className={`ops-tab ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab('security')}>Password &amp; Recovery</button>
-              </div>
-              {opsNotice && <div className="success-box" style={{ marginBottom: '14px', textAlign: 'left' }}><p style={{ marginTop: 0 }}>{opsNotice}</p></div>}
-              {activeTab === 'quotes' && (
-                <div className="ops-list">
-                  {quotes.length === 0 ? <p style={{ color: '#666' }}>No quote requests yet.</p> : quotes.map((q) => {
-                    const draft = quoteDrafts[q.quoteRef] || { status: q.status, quotedPriceKes: q.quotedPriceKes > 0 ? String(q.quotedPriceKes) : '', staffNote: q.staffNote || '' };
-                    return (
-                      <div key={q.quoteRef} className="ops-item">
-                        <div className="ops-item-head"><div className="ops-item-title">{q.quoteRef} • {q.name} ({q.phone})</div><span className={`ops-status ${q.status.replace(/\s+/g, '')}`}>{q.status}</span></div>
-                        <div className="ops-meta">{[q.service, q.from || q.to ? `${q.from || 'Origin TBD'} → ${q.to || 'Destination TBD'}` : '', q.estimatedPriceKes > 0 ? `Calc Est: Ksh ${q.estimatedPriceKes.toLocaleString()}` : '', q.convertedTrackingNumber ? `Tracking: ${q.convertedTrackingNumber}` : ''].filter(Boolean).join('  •  ')}</div>
-                        <div className="ops-meta">{q.notes ? `Client notes: ${q.notes}` : 'No additional client notes.'}</div>
-                        <div className="ops-controls">
-                          <select className="nuru-input" value={draft.status} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, status: e.target.value as QuoteStatus } }))}>{QUOTE_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}</select>
-                          <input className="nuru-input" type="number" min="0" placeholder="Quoted price (KES)" value={draft.quotedPriceKes} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, quotedPriceKes: e.target.value } }))} />
-                          <input className="nuru-input" type="text" placeholder="Staff note / quote terms" value={draft.staffNote} onChange={(e) => setQuoteDrafts((prev) => ({ ...prev, [q.quoteRef]: { ...draft, staffNote: e.target.value } }))} />
-=======
                 <button
                   type="button"
                   className={`ops-tab ${activeTab === 'inbox' ? 'active' : ''}`}
@@ -1213,35 +1101,14 @@ export function OperationsPortal({
                               </button>
                             )}
                           </div>
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
                         </div>
-                        <div className="ops-btn-row">
-                          <button type="button" className="ops-btn-primary" disabled={busyKey === `save-qt-${q.quoteRef}`} onClick={async () => { setBusyKey(`save-qt-${q.quoteRef}`); try { await updateQuoteAdmin(q.quoteRef, { status: draft.status, quotedPriceKes: Number(draft.quotedPriceKes || 0), staffNote: draft.staffNote }); flashNotice(`Updated ${q.quoteRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not update quote.'); } finally { setBusyKey(''); } }}>Save Quote Update</button>
-                          <a className="wa-btn" style={{ marginTop: 0 }} href={buildCustomerQuoteWhatsAppUrl({ ...q, quotedPriceKes: Number(draft.quotedPriceKes || q.quotedPriceKes || 0), staffNote: draft.staffNote })} target="_blank" rel="noopener noreferrer">WhatsApp Customer</a>
-                          {!q.convertedTrackingNumber ? <button type="button" className="ops-btn-gold" disabled={busyKey === `conv-qt-${q.quoteRef}`} onClick={async () => { setBusyKey(`conv-qt-${q.quoteRef}`); try { const code = await convertQuoteToShipmentAdmin(q); onAddRecentTrack(code); flashNotice(`Approved ${q.quoteRef} and created ${code}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not convert.'); } finally { setBusyKey(''); } }}>Approve &amp; Convert to Tracking</button> : <button type="button" className="ops-btn-secondary" onClick={() => onQuickTrack(q.convertedTrackingNumber)}>View Tracking ({q.convertedTrackingNumber})</button>}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               )}
               {activeTab === 'shipments' && (
                 <div className="ops-list">
-<<<<<<< HEAD
-                  {shipments.length === 0 ? <p style={{ color: '#666' }}>No shipments yet.</p> : shipments.map((s) => {
-                    const bk = bookingsByTrack.get(s.trackingNumber);
-                    const draft = shipDrafts[s.trackingNumber] || { status: s.approved && SHIPMENT_STATUSES.includes(s.status) ? s.status : 'Order Received', location: s.to, eta: s.eta, statusDetail: '' };
-                    return (
-                      <div key={s.trackingNumber} className="ops-item">
-                        <div className="ops-item-head"><div className="ops-item-title">{s.trackingNumber} • {s.from} → {s.to}</div><span className={`ops-status ${s.status.replace(/\s+/g, '')}`}>{s.status}</span></div>
-                        <div className="ops-meta">{[bk ? `Booking ${bk.bookingRef} • ${bk.name} (${bk.phone})` : '', s.service, `ETA: ${s.eta}`, `Updated: ${s.updatedAtLabel}`].filter(Boolean).join('  •  ')}</div>
-                        <div className="ops-meta">{s.statusDetail}</div>
-                        {!s.approved && s.status === 'Pending Approval' && bk ? (
-                          <div className="ops-btn-row">
-                            <button type="button" className="ops-btn-gold" disabled={busyKey === `app-${bk.bookingRef}`} onClick={async () => { setBusyKey(`app-${bk.bookingRef}`); try { await approveBookingAdmin(bk); flashNotice(`Approved ${bk.bookingRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not approve.'); } finally { setBusyKey(''); } }}>Approve Booking</button>
-                            <button type="button" className="ops-btn-danger" disabled={busyKey === `dec-${bk.bookingRef}`} onClick={async () => { setBusyKey(`dec-${bk.bookingRef}`); try { await declineBookingAdmin(bk, 'Declined during staff review.'); flashNotice(`Declined ${bk.bookingRef}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not decline.'); } finally { setBusyKey(''); } }}>Decline Booking</button>
-                            <button type="button" className="ops-btn-secondary" onClick={() => onQuickTrack(s.trackingNumber)}>Preview in Tracker →</button>
-=======
                   {shipments.length === 0 ? (
                     <p style={{ color: '#666' }}>No shipments recorded yet.</p>
                   ) : (
@@ -1272,34 +1139,172 @@ export function OperationsPortal({
                             <span className={`ops-status ${s.status.replace(/\s+/g, '')}`}>
                               {s.status}
                             </span>
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
                           </div>
-                        ) : s.approved ? (
-                          <>
-                            <div className="ops-controls">
-                              <select className="nuru-input" value={draft.status} onChange={(e) => setShipDrafts((prev) => ({ ...prev, [s.trackingNumber]: { ...draft, status: e.target.value as ShipmentStatus } }))}>{SHIPMENT_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}</select>
-                              <input className="nuru-input" type="text" placeholder="Current hub / location" value={draft.location} onChange={(e) => setShipDrafts((prev) => ({ ...prev, [s.trackingNumber]: { ...draft, location: e.target.value } }))} />
-                              <input className="nuru-input" type="text" placeholder="ETA (e.g. Tomorrow 2 PM)" value={draft.eta} onChange={(e) => setShipDrafts((prev) => ({ ...prev, [s.trackingNumber]: { ...draft, eta: e.target.value } }))} />
-                              <input className="nuru-input" type="text" placeholder="Milestone update note" value={draft.statusDetail} onChange={(e) => setShipDrafts((prev) => ({ ...prev, [s.trackingNumber]: { ...draft, statusDetail: e.target.value } }))} />
-                            </div>
+                          <div className="ops-meta">
+                            {[
+                              bk ? `Booking ${bk.bookingRef} • ${bk.name} (${bk.phone})` : '',
+                              s.service,
+                              `ETA: ${s.eta}`,
+                              `Updated: ${s.updatedAtLabel}`,
+                            ]
+                              .filter(Boolean)
+                              .join('  •  ')}
+                          </div>
+                          <div className="ops-meta">{s.statusDetail}</div>
+                          {!s.approved && s.status === 'Pending Approval' && bk ? (
                             <div className="ops-btn-row">
-                              <button type="button" className="ops-btn-primary" disabled={busyKey === `ship-${s.trackingNumber}`} onClick={async () => { setBusyKey(`ship-${s.trackingNumber}`); try { await updateShipmentMilestoneAdmin(s, draft); setShipDrafts((prev) => ({ ...prev, [s.trackingNumber]: { ...draft, statusDetail: '' } })); flashNotice(`Updated ${s.trackingNumber}.`); } catch (err) { flashNotice(err instanceof Error ? err.message : 'Could not update.'); } finally { setBusyKey(''); } }}>Update Shipment</button>
-                              <button type="button" className="ops-btn-secondary" onClick={() => onQuickTrack(s.trackingNumber)}>Preview in Tracker →</button>
+                              <button
+                                type="button"
+                                className="ops-btn-gold"
+                                disabled={busyKey === `app-${bk.bookingRef}`}
+                                onClick={async () => {
+                                  setBusyKey(`app-${bk.bookingRef}`);
+                                  try {
+                                    await approveBookingAdmin(bk);
+                                    flashNotice(`Approved ${bk.bookingRef}.`);
+                                  } catch (err) {
+                                    flashNotice(err instanceof Error ? err.message : 'Could not approve.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                              >
+                                Approve Booking
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn-danger"
+                                disabled={busyKey === `dec-${bk.bookingRef}`}
+                                onClick={async () => {
+                                  setBusyKey(`dec-${bk.bookingRef}`);
+                                  try {
+                                    await declineBookingAdmin(bk, 'Declined during staff review.');
+                                    flashNotice(`Declined ${bk.bookingRef}.`);
+                                  } catch (err) {
+                                    flashNotice(err instanceof Error ? err.message : 'Could not decline.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                              >
+                                Decline Booking
+                              </button>
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                onClick={() => onQuickTrack(s.trackingNumber)}
+                              >
+                                Preview in Tracker →
+                              </button>
                             </div>
-                          </>
-                        ) : <div className="ops-btn-row"><button type="button" className="ops-btn-secondary" onClick={() => onQuickTrack(s.trackingNumber)}>Preview in Tracker →</button></div>}
-                      </div>
-                    );
-                  })}
+                          ) : s.approved ? (
+                            <>
+                              <div className="ops-controls">
+                                <select
+                                  className="nuru-input"
+                                  value={draft.status}
+                                  onChange={(e) =>
+                                    setShipDrafts((prev) => ({
+                                      ...prev,
+                                      [s.trackingNumber]: {
+                                        ...draft,
+                                        status: e.target.value as ShipmentStatus,
+                                      },
+                                    }))
+                                  }
+                                >
+                                  {SHIPMENT_STATUSES.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  className="nuru-input"
+                                  type="text"
+                                  placeholder="Current hub / location"
+                                  value={draft.location}
+                                  onChange={(e) =>
+                                    setShipDrafts((prev) => ({
+                                      ...prev,
+                                      [s.trackingNumber]: { ...draft, location: e.target.value },
+                                    }))
+                                  }
+                                />
+                                <input
+                                  className="nuru-input"
+                                  type="text"
+                                  placeholder="ETA (e.g. Tomorrow 2 PM)"
+                                  value={draft.eta}
+                                  onChange={(e) =>
+                                    setShipDrafts((prev) => ({
+                                      ...prev,
+                                      [s.trackingNumber]: { ...draft, eta: e.target.value },
+                                    }))
+                                  }
+                                />
+                                <input
+                                  className="nuru-input"
+                                  type="text"
+                                  placeholder="Milestone update note"
+                                  value={draft.statusDetail}
+                                  onChange={(e) =>
+                                    setShipDrafts((prev) => ({
+                                      ...prev,
+                                      [s.trackingNumber]: { ...draft, statusDetail: e.target.value },
+                                    }))
+                                  }
+                                />
+                              </div>
+                              <div className="ops-btn-row">
+                                <button
+                                  type="button"
+                                  className="ops-btn-primary"
+                                  disabled={busyKey === `ship-${s.trackingNumber}`}
+                                  onClick={async () => {
+                                    setBusyKey(`ship-${s.trackingNumber}`);
+                                    try {
+                                      await updateShipmentMilestoneAdmin(s, draft);
+                                      setShipDrafts((prev) => ({
+                                        ...prev,
+                                        [s.trackingNumber]: { ...draft, statusDetail: '' },
+                                      }));
+                                      flashNotice(`Updated ${s.trackingNumber}.`);
+                                    } catch (err) {
+                                      flashNotice(err instanceof Error ? err.message : 'Could not update.');
+                                    } finally {
+                                      setBusyKey('');
+                                    }
+                                  }}
+                                >
+                                  Update Shipment
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ops-btn-secondary"
+                                  onClick={() => onQuickTrack(s.trackingNumber)}
+                                >
+                                  Preview in Tracker →
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="ops-btn-row">
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                onClick={() => onQuickTrack(s.trackingNumber)}
+                              >
+                                Preview in Tracker →
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
-<<<<<<< HEAD
-              {activeTab === 'vehicles' && (
-                <div className="ops-list"><div className="ops-item"><p className="ops-meta">Vehicle management unlocked! Add / Edit / Delete in Cars for Sale.</p><div className="ops-btn-row"><button type="button" className="ops-btn-primary" onClick={onOpenVehicleManager}>Open Add / Edit Vehicle Form →</button></div></div></div>
-              )}
-=======
-
->>>>>>> a9ab0c17945e323366e9c239370262e4461cea64
               {activeTab === 'security' && (
                 <div className="ops-list">
                   {securityErr && <div className="ops-error">{securityErr}</div>}

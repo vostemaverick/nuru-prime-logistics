@@ -99,6 +99,7 @@ export interface StaffSecurityDoc {
 export interface AdminUserRecord {
   uid: string;
   email: string;
+  role: 'staff administrator';
   addedBy: string;
   createdAt?: unknown;
 }

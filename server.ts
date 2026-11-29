@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -9,21 +8,6 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured on the server.');
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 const CITY_COORDS: Record<string, { zone: string; lat: number; lon: number }> = {
   Nairobi: { zone: 'Central Hub', lat: -1.2921, lon: 36.8219 },
@@ -116,68 +100,6 @@ app.post('/api/calculate-quote', (req, res) => {
   const weight = Number(req.body?.weight);
   const speed = cleanStr(req.body?.speed, 30) === 'Express' ? 'Express' : 'Standard';
   res.json(calculateQuoteBreakdown(from, to, weight, speed));
-});
-
-app.post('/api/search-grounding', async (req, res) => {
-  const query = cleanStr(req.body?.query, 280);
-  if (!query) {
-    res.status(400).json({ error: 'Please enter a freight, customs, or logistics topic to search.' });
-    return;
-  }
-
-  try {
-    const ai = getGeminiClient();
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: `Provide a practical, accurate briefing for East Africa & Kenya logistics/import-export planners on: "${query}". Focus on concrete procedures, regulatory notes, timelines, and port/corridor factors relevant to shipments to/from Kenya.`,
-      config: {
-        systemInstruction:
-          'You are a freight, customs clearance, and international trade researcher for Nuru Prime Logistics in Kenya. Give concise, structured answers grounded strictly in live Google Search results without inventing fees or unverified statistics.',
-        tools: [{ googleSearch: {} }],
-      },
-    });
-
-    const candidate = response.candidates?.[0];
-    const groundingMetadata = candidate?.groundingMetadata;
-    const rawChunks = Array.isArray(groundingMetadata?.groundingChunks)
-      ? groundingMetadata.groundingChunks
-      : [];
-
-    const seenUris = new Set<string>();
-    const sources: Array<{ title: string; uri: string }> = [];
-    for (const chunk of rawChunks) {
-      const uri = chunk?.web?.uri?.trim();
-      if (!uri || seenUris.has(uri)) continue;
-      seenUris.add(uri);
-      sources.push({
-        title: chunk?.web?.title?.trim() || uri,
-        uri,
-      });
-    }
-
-    const webSearchQueries = Array.isArray(groundingMetadata?.webSearchQueries)
-      ? groundingMetadata.webSearchQueries.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
-      : [];
-
-    res.json({
-      query,
-      answer: response.text?.trim() || 'No summary returned for this query.',
-      sources,
-      webSearchQueries,
-    });
-  } catch (err) {
-    let message = err instanceof Error ? err.message : 'Unable to complete live search briefing.';
-    try {
-      const parsed = JSON.parse(message) as { error?: { message?: string } };
-      if (parsed?.error?.message) {
-        message = parsed.error.message;
-      }
-    } catch {
-      // Keep original error string if not JSON
-    }
-    console.error('Search grounding error:', err);
-    res.status(502).json({ error: message });
-  }
 });
 
 async function startServer() {

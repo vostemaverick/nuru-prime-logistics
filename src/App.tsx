@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { LogisticsSearchInsights } from './components/LogisticsSearchInsights.tsx';
 import { OperationsPortal } from './components/OperationsPortal.tsx';
 import { auth, db, firebaseConfigStatus } from './lib/firebase.ts';
 import {
@@ -409,7 +408,6 @@ export default function App() {
           <a href="#services">Services</a>
           <a href="#track">Track Shipment</a>
           <a href="#calculator">Calculator</a>
-          <a href="#trade-search">Trade Search</a>
           <a href="#operations-portal">Operations</a>
           <a href="#contact">Contact Us</a>
         </nav>
@@ -432,7 +430,6 @@ export default function App() {
           ['#calculator', 'Quote Calculator'],
           ['#booking', 'Book a Pickup'],
           ['#quote', 'Get Quote'],
-          ['#trade-search', 'Customs & Freight Search'],
           ['#blog', 'Blog'],
           ['#operations-portal', 'Operations Portal'],
           ['#contact', 'Contact Us'],
@@ -1146,12 +1143,6 @@ export default function App() {
           )}
         </form>
       </section>
-
-      <LogisticsSearchInsights
-        onQuoteTopic={(topicNote) => {
-          selectServiceForQuote('Import and Export Support', topicNote);
-        }}
-      />
 
       <section id="blog">
         <h2>Logistics &amp; Sourcing Insights</h2>

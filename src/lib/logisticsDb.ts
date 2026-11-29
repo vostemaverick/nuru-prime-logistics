@@ -276,7 +276,9 @@ export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   const path = `admins/${user.uid}`;
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    if (!snap.exists()) return false;
+    const data = snap.data() as { role?: unknown } | undefined;
+    return data?.role === 'staff administrator';
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -1010,7 +1012,10 @@ export async function listStaffAdmins(): Promise<AdminUserRecord[]> {
   const path = 'admins';
   try {
     const snap = await getDocs(collection(db, path));
-    return snap.docs.map((d) => d.data() as AdminUserRecord);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<AdminUserRecord, 'uid'>),
+      uid: d.id,
+    }));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -1029,8 +1034,8 @@ export async function addStaffAdmin(uidInput: string, emailInput: string): Promi
   const path = `admins/${uid}`;
   try {
     await setDoc(doc(db, 'admins', uid), {
-      uid,
       email,
+      role: 'staff administrator',
       addedBy: auth.currentUser.uid,
       createdAt: serverTimestamp(),
     });
