@@ -91,7 +91,11 @@ export const googleAuthProvider = new GoogleAuthProvider();
 googleAuthProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const PRIMARY_OWNER_EMAIL = 'vostematire@gmail.com';
-
+export const OWNER_EMAILS = [
+  'vostematire@gmail.com',
+  'nuruprimelogistics@gmail.com',
+  'makenapendo98@gmail.com',
+];
 export function formatFirebaseAuthError(err: unknown): string {
   if (!firebaseConfigStatus.ok) {
     return (

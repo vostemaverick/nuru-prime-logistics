@@ -12,7 +12,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { auth, db, PRIMARY_OWNER_EMAIL } from './firebase.ts';
+import { auth, db, OWNER_EMAILS } from './firebase.ts';
 import { handleFirestoreError, OperationType } from './firestoreError.ts';
 import { generateRecoveryCodeSet, hashSecret, verifySecret } from './crypto.ts';
 import type {
@@ -208,7 +208,7 @@ export function calculateLocalEstimate(
 /* ---------- Admin Check & Initial Seed ---------- */
 export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
-  if (user.email === PRIMARY_OWNER_EMAIL) return true;
+ if (user.email && OWNER_EMAILS.map(e => e.toLowerCase()).includes(user.email.toLowerCase())) return true;
   if (!db) return false;
   const path = `admins/${user.uid}`;
   try {
