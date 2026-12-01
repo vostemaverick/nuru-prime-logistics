@@ -96,6 +96,7 @@ export const OWNER_EMAILS = [
   'nuruprimelogistics@gmail.com',
   'makenapendo98@gmail.com',
   'stephenwafula176@gmail.com',
+  'oukojoy02@gmail.com',
 ];
 export function formatFirebaseAuthError(err: unknown): string {
   if (!firebaseConfigStatus.ok) {
