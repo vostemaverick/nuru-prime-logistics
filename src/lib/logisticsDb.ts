@@ -942,3 +942,6 @@ export async function removeStaffAdmin(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+export async function deleteQuoteAdmin(id: string) {
+  await deleteDoc(doc(db, "quotes", id));
+}
