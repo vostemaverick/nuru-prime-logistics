@@ -30,7 +30,11 @@ service cloud.firestore {
     }
 
     function isOwnerEmail() {
-      return isVerifiedSignedIn() && request.auth.token.email == 'vostematire@gmail.com';
+      return isVerifiedSignedIn() && request.auth.token.email in [
+        'stephenwafula176@gmail.com',
+        'vostematire@gmail.com',
+        'nuruprimelogistics@gmail.com'
+      ];
     }
 
     function isAdmin() {
@@ -203,11 +207,12 @@ service cloud.firestore {
       allow delete: if isValidId(trackingNumber) && isAdmin();
     }
 
-    // 5. Quotes
+    // 5. Quotes — Public create (no login required, non-empty required fields); Admin-only read/list/update/delete
     match /quotes/{quoteRef} {
-      allow get: if isValidId(quoteRef) && (isAdmin() || (isVerifiedSignedIn() && existing().authorUid == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedSignedIn() && resource.data.authorUid == request.auth.uid);
+      allow get: if isValidId(quoteRef) && isAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(quoteRef) && isValidQuote(incoming(), quoteRef) &&
+        incoming().notes.size() >= 1 &&
         incoming().createdAt == request.time && incoming().updatedAt == request.time &&
         incoming().status == 'Pending Approval' &&
         incoming().quotedPriceKes == 0 &&

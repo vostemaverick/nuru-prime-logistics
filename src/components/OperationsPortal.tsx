@@ -12,7 +12,7 @@ import {
   db,
   firebaseConfigStatus,
   formatFirebaseAuthError,
-  PRIMARY_OWNER_EMAIL,
+  isOwnerUserEmail,
 } from '../lib/firebase.ts';
 import {
   addStaffAdmin,
@@ -22,6 +22,7 @@ import {
   changeStaffPasscodeInFirestore,
   convertQuoteToShipmentAdmin,
   declineBookingAdmin,
+  deleteQuoteAdmin,
   formatSubmissionTime,
   getFirestoreTimestampMs,
   getStaffSecurityDoc,
@@ -171,6 +172,9 @@ export function OperationsPortal({
   const [inboxTypeFilter, setInboxTypeFilter] = useState<InboxTypeFilter>('all');
   const [inboxStatusFilter, setInboxStatusFilter] = useState<InboxStatusFilter>('all');
   const [inboxSearch, setInboxSearch] = useState('');
+  const [quoteStatusFilter, setQuoteStatusFilter] = useState<'all' | 'Pending Approval' | 'Approved' | 'done'>('all');
+  const [quoteSearch, setQuoteSearch] = useState('');
+  const [confirmDeleteQuoteRef, setConfirmDeleteQuoteRef] = useState('');
   const [focusedItemId, setFocusedItemId] = useState('');
   const [emailInput, setEmailInput] = useState('');
   const [passInput, setPassInput] = useState('');
@@ -197,7 +201,7 @@ export function OperationsPortal({
   const [staffAdmins, setStaffAdmins] = useState<AdminUserRecord[]>([]);
   const [newAdminUid, setNewAdminUid] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
-  const isOwner = Boolean(user?.emailVerified && user.email === PRIMARY_OWNER_EMAIL);
+  const isOwner = Boolean(user?.emailVerified && isOwnerUserEmail(user.email));
 
   function flashNotice(text: string) {
     setOpsNotice(text);
@@ -295,6 +299,20 @@ export function OperationsPortal({
     });
   }, [incomingRequests, inboxTypeFilter, inboxStatusFilter, inboxSearch]);
 
+  const filteredQuotes = useMemo(() => {
+    const term = quoteSearch.trim().toLowerCase();
+    return quotes.filter((q) => {
+      if (quoteStatusFilter === 'Pending Approval' && q.status !== 'Pending Approval') return false;
+      if (quoteStatusFilter === 'Approved' && q.status !== 'Approved') return false;
+      if (quoteStatusFilter === 'done' && q.status !== 'Converted' && q.status !== 'Closed') return false;
+      if (!term) return true;
+      return [q.quoteRef, q.name, q.phone, q.service, q.from, q.to, q.notes, q.staffNote, q.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [quotes, quoteStatusFilter, quoteSearch]);
+
   function jumpToItem(tab: OpsTab, elementId: string) {
     setActiveTab(tab);
     setFocusedItemId(elementId);
@@ -333,7 +351,7 @@ export function OperationsPortal({
         setAuthSuccess('Signed in, but email not verified. Please verify your email, then Refresh Access.');
         return;
       }
-      if (cred.user.email === PRIMARY_OWNER_EMAIL) {
+      if (isOwnerUserEmail(cred.user.email)) {
         return;
       }
       if (!db) throw new Error('Firestore not initialized');
@@ -944,12 +962,57 @@ export function OperationsPortal({
 
               {activeTab === 'quotes' && (
                 <div className="ops-list">
-                  {quotes.length === 0 ? (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '12px',
+                      paddingBottom: '10px',
+                      borderBottom: '1px solid #e5ecf6',
+                    }}
+                  >
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {(
+                        [
+                          ['all', `All (${quotes.length})`],
+                          ['Pending Approval', `Pending (${quotes.filter((q) => q.status === 'Pending Approval').length})`],
+                          ['Approved', `Approved (${quotes.filter((q) => q.status === 'Approved').length})`],
+                          ['done', `Done (${quotes.filter((q) => q.status === 'Converted' || q.status === 'Closed').length})`],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => setQuoteStatusFilter(value)}
+                          className={`ops-tab ${quoteStatusFilter === value ? 'active' : ''}`}
+                          style={{ padding: '7px 13px', fontSize: '12px', whiteSpace: 'nowrap' }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <input
+                      type="search"
+                      className="nuru-input"
+                      aria-label="Search client quote requests"
+                      placeholder="Search client name, phone, service, or ref..."
+                      value={quoteSearch}
+                      onChange={(e) => setQuoteSearch(e.target.value)}
+                      style={{ maxWidth: '300px', padding: '9px 12px' }}
+                    />
+                  </div>
+
+                  {filteredQuotes.length === 0 ? (
                     <p style={{ color: '#666' }}>
-                      No quote requests yet. Submit one in &quot;Get a Free Quote&quot; above to see it here.
+                      {quotes.length === 0
+                        ? 'No quote requests yet. Submit one in "Get a Free Quote" above to see it here.'
+                        : 'No quotes match your current filter or search.'}
                     </p>
                   ) : (
-                    quotes.map((q) => {
+                    filteredQuotes.map((q) => {
                       const draft = quoteDrafts[q.quoteRef] || {
                         status: q.status,
                         quotedPriceKes: q.quotedPriceKes > 0 ? String(q.quotedPriceKes) : '',
@@ -976,6 +1039,7 @@ export function OperationsPortal({
                           </div>
                           <div className="ops-meta">
                             {[
+                              `Submitted ${formatSubmissionTime(q.createdAt, q.updatedAt)}`,
                               q.service,
                               q.from || q.to ? `${q.from || 'Origin TBD'} → ${q.to || 'Destination TBD'}` : '',
                               q.estimatedPriceKes > 0
@@ -987,7 +1051,7 @@ export function OperationsPortal({
                               .join('  •  ')}
                           </div>
                           <div className="ops-meta">
-                            {q.notes ? `Client notes: ${q.notes}` : 'No additional client notes.'}
+                            {q.notes ? `Client message: ${q.notes}` : 'No additional client notes.'}
                           </div>
 
                           <div className="ops-controls">
@@ -1057,6 +1121,54 @@ export function OperationsPortal({
                             >
                               Save Quote Update
                             </button>
+                            {q.status === 'Pending Approval' && (
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                disabled={busyKey === `quick-app-${q.quoteRef}`}
+                                onClick={async () => {
+                                  setBusyKey(`quick-app-${q.quoteRef}`);
+                                  try {
+                                    await updateQuoteAdmin(q.quoteRef, {
+                                      status: 'Approved',
+                                      quotedPriceKes: Number(draft.quotedPriceKes || q.quotedPriceKes || 0),
+                                      staffNote: draft.staffNote,
+                                    });
+                                    flashNotice(`Marked ${q.quoteRef} as Approved.`);
+                                  } catch (err) {
+                                    flashNotice(err instanceof Error ? err.message : 'Could not approve quote.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                              >
+                                Mark Approved
+                              </button>
+                            )}
+                            {q.status !== 'Closed' && (
+                              <button
+                                type="button"
+                                className="ops-btn-secondary"
+                                disabled={busyKey === `quick-done-${q.quoteRef}`}
+                                onClick={async () => {
+                                  setBusyKey(`quick-done-${q.quoteRef}`);
+                                  try {
+                                    await updateQuoteAdmin(q.quoteRef, {
+                                      status: 'Closed',
+                                      quotedPriceKes: Number(draft.quotedPriceKes || q.quotedPriceKes || 0),
+                                      staffNote: draft.staffNote,
+                                    });
+                                    flashNotice(`Marked ${q.quoteRef} as Done / Closed.`);
+                                  } catch (err) {
+                                    flashNotice(err instanceof Error ? err.message : 'Could not close quote.');
+                                  } finally {
+                                    setBusyKey('');
+                                  }
+                                }}
+                              >
+                                Mark Done
+                              </button>
+                            )}
                             <a
                               className="wa-btn"
                               style={{ marginTop: 0 }}
@@ -1097,6 +1209,44 @@ export function OperationsPortal({
                                 onClick={() => onQuickTrack(q.convertedTrackingNumber)}
                               >
                                 View Tracking ({q.convertedTrackingNumber})
+                              </button>
+                            )}
+                            {confirmDeleteQuoteRef === q.quoteRef ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ops-btn-danger"
+                                  disabled={busyKey === `del-qt-${q.quoteRef}`}
+                                  onClick={async () => {
+                                    setBusyKey(`del-qt-${q.quoteRef}`);
+                                    try {
+                                      await deleteQuoteAdmin(q.quoteRef);
+                                      setConfirmDeleteQuoteRef('');
+                                      flashNotice(`Deleted quote ${q.quoteRef}.`);
+                                    } catch (err) {
+                                      flashNotice(err instanceof Error ? err.message : 'Could not delete quote.');
+                                    } finally {
+                                      setBusyKey('');
+                                    }
+                                  }}
+                                >
+                                  Confirm Delete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ops-btn-secondary"
+                                  onClick={() => setConfirmDeleteQuoteRef('')}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ops-btn-danger"
+                                onClick={() => setConfirmDeleteQuoteRef(q.quoteRef)}
+                              >
+                                Delete
                               </button>
                             )}
                           </div>

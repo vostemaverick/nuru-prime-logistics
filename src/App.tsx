@@ -1093,6 +1093,7 @@ export default function App() {
             placeholder="Describe what you need..."
             value={qtNotes}
             onChange={(e) => setQtNotes(e.target.value)}
+            required
           />
           <button type="submit" className="nuru-btn" disabled={quoteSubmitting}>
             {quoteSubmitting ? 'Sending...' : 'Request Quote →'}
