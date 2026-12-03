@@ -282,6 +282,7 @@ export default function App() {
   async function handleBookPickup(e: React.FormEvent) {
     e.preventDefault();
     setBookingSubmitting(true);
+    setBookingResult(null);
     try {
       const out = await createCustomerBooking({
         name: bkName,
@@ -304,10 +305,17 @@ export default function App() {
         whatsappUrl: out.whatsappUrl,
       });
     } catch (err) {
+      let msg = err instanceof Error ? err.message : 'Could not submit booking request.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed?.error) msg = parsed.error;
+      } catch {
+        // Keep plain error message
+      }
       setBookingResult({
         ok: false,
         title: '⚠️ Please Check Booking',
-        msg: err instanceof Error ? err.message : 'Could not submit booking request.',
+        msg,
       });
     } finally {
       setBookingSubmitting(false);
@@ -317,6 +325,7 @@ export default function App() {
   async function handleSubmitQuote(e: React.FormEvent) {
     e.preventDefault();
     setQuoteSubmitting(true);
+    setQuoteResult(null);
     try {
       const out = await createCustomerQuote({
         name: qtName,
@@ -342,10 +351,17 @@ export default function App() {
         whatsappUrl: out.whatsappUrl,
       });
     } catch (err) {
+      let msg = err instanceof Error ? err.message : 'Could not submit quote request.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (parsed?.error) msg = parsed.error;
+      } catch {
+        // Keep plain error message
+      }
       setQuoteResult({
         ok: false,
-        title: '⚠️ Please Check Form',
-        msg: err instanceof Error ? err.message : 'Could not submit quote request.',
+        title: '⚠️ Unable to Send Quote Request',
+        msg,
       });
     } finally {
       setQuoteSubmitting(false);

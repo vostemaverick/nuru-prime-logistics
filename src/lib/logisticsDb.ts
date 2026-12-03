@@ -12,7 +12,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { auth, db, OWNER_EMAILS } from './firebase.ts';
+import { auth, db, firebaseConfig, isOwnerUserEmail } from './firebase.ts';
 import { handleFirestoreError, OperationType } from './firestoreError.ts';
 import { generateRecoveryCodeSet, hashSecret, verifySecret } from './crypto.ts';
 import type {
@@ -205,10 +205,101 @@ export function calculateLocalEstimate(
   };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`TIMEOUT:${label}`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+type FirestoreRestValue =
+  | { stringValue: string }
+  | { integerValue: string }
+  | { doubleValue: number }
+  | { booleanValue: boolean }
+  | { mapValue: { fields: Record<string, FirestoreRestValue> } }
+  | { arrayValue: { values: FirestoreRestValue[] } };
+
+async function commitFirestoreRestWrites(
+  writes: Array<{
+    docPath: string;
+    fields: Record<string, FirestoreRestValue>;
+  }>,
+  useAuthToken: boolean
+): Promise<void> {
+  const projectId = firebaseConfig.projectId;
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const apiKey = firebaseConfig.apiKey;
+  if (!projectId || !apiKey) {
+    throw new Error('Firebase configuration is incomplete.');
+  }
+
+  const baseName = `projects/${projectId}/databases/${databaseId}/documents`;
+  const url = `https://firestore.googleapis.com/v1/${baseName}:commit?key=${encodeURIComponent(apiKey)}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+
+  if (useAuthToken && auth?.currentUser) {
+    try {
+      const token = await withTimeout(auth.currentUser.getIdToken(), 4000, 'authToken');
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {
+      // Proceed without auth token if token refresh times out
+    }
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        writes: writes.map((w) => ({
+          update: {
+            name: `${baseName}/${w.docPath}`,
+            fields: w.fields,
+          },
+          currentDocument: { exists: false },
+          updateTransforms: [
+            { fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' },
+            { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+          ],
+        })),
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+      const msg = errBody?.error?.message || `Firestore request failed (HTTP ${res.status})`;
+      throw new Error(msg);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Connection timed out while saving your request. Please check your internet connection or send via WhatsApp.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* ---------- Admin Check & Initial Seed ---------- */
 export async function checkUserIsAdmin(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
- if (user.email && OWNER_EMAILS.map(e => e.toLowerCase()).includes(user.email.toLowerCase())) return true;
+  if (isOwnerUserEmail(user.email)) return true;
   if (!db) return false;
   const path = `admins/${user.uid}`;
   try {
@@ -227,7 +318,7 @@ export async function trackShipmentByCode(rawCode: string): Promise<Shipment | n
   if (!code || !db) return null;
   const path = `shipments/${code}`;
   try {
-    const snap = await getDoc(doc(db, 'shipments', code));
+    const snap = await withTimeout(getDoc(doc(db, 'shipments', code)), 8000, 'track');
     return snap.exists() ? (snap.data() as Shipment) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -252,13 +343,13 @@ export async function createCustomerQuote(input: {
   const estRaw = Number(input.estimatedPriceKes);
   const estimatedPriceKes = Number.isFinite(estRaw) && estRaw > 0 ? Math.round(estRaw) : 0;
 
-  if (!name || phone.length < 3 || !service) {
-    throw new Error('Please provide your name, phone number, and service needed.');
+  if (!name || phone.length < 3 || !service || !notes) {
+    throw new Error('Please provide your name, phone number, service needed, and details of your request.');
   }
 
   const quoteRef = generateCode('QT-');
-  const authorUid =
-    auth?.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+  const isVerifiedAuth = Boolean(auth?.currentUser && auth.currentUser.emailVerified);
+  const authorUid = isVerifiedAuth && auth?.currentUser ? auth.currentUser.uid : '';
   if (!db) {
     throw new Error('Quote database is unavailable. Please refresh or contact us on WhatsApp.');
   }
@@ -281,13 +372,48 @@ export async function createCustomerQuote(input: {
   };
 
   try {
-    await setDoc(doc(db, 'quotes', quoteRef), {
-      ...payload,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await withTimeout(
+      setDoc(doc(db, 'quotes', quoteRef), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      7000,
+      'createQuote'
+    );
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    if (errMsg.startsWith('TIMEOUT:') || errMsg.toLowerCase().includes('offline')) {
+      try {
+        await commitFirestoreRestWrites(
+          [
+            {
+              docPath: path,
+              fields: {
+                quoteRef: { stringValue: quoteRef },
+                authorUid: { stringValue: authorUid },
+                name: { stringValue: name },
+                phone: { stringValue: phone },
+                service: { stringValue: service },
+                from: { stringValue: from },
+                to: { stringValue: to },
+                notes: { stringValue: notes },
+                estimatedPriceKes: { integerValue: String(estimatedPriceKes) },
+                quotedPriceKes: { integerValue: '0' },
+                staffNote: { stringValue: '' },
+                status: { stringValue: 'Pending Approval' },
+                convertedTrackingNumber: { stringValue: '' },
+              },
+            },
+          ],
+          isVerifiedAuth
+        );
+      } catch (restError) {
+        handleFirestoreError(restError, OperationType.CREATE, path);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
   }
 
   const waLines = [
@@ -339,8 +465,8 @@ export async function createCustomerBooking(input: {
   const trackingNumber = generateCode('NURU');
   const bookingRef = generateCode('BK-');
   const updatedAtLabel = nowEatLabel();
-  const authorUid =
-    auth?.currentUser && auth.currentUser.emailVerified ? auth.currentUser.uid : '';
+  const isVerifiedAuth = Boolean(auth?.currentUser && auth.currentUser.emailVerified);
+  const authorUid = isVerifiedAuth && auth?.currentUser ? auth.currentUser.uid : '';
   if (!db) {
     throw new Error('Booking database is unavailable. Please refresh or contact us on WhatsApp.');
   }
@@ -385,6 +511,7 @@ export async function createCustomerBooking(input: {
     status: 'Pending Approval',
   };
 
+  const bookingWritePath = `bookings/${bookingRef}+shipments/${trackingNumber}`;
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'shipments', trackingNumber), {
@@ -397,9 +524,71 @@ export async function createCustomerBooking(input: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await batch.commit();
+    await withTimeout(batch.commit(), 7000, 'createBooking');
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `bookings/${bookingRef}+shipments/${trackingNumber}`);
+    const errMsg = error instanceof Error ? error.message : String(error);
+    if (errMsg.startsWith('TIMEOUT:') || errMsg.toLowerCase().includes('offline')) {
+      try {
+        await commitFirestoreRestWrites(
+          [
+            {
+              docPath: `shipments/${trackingNumber}`,
+              fields: {
+                trackingNumber: { stringValue: trackingNumber },
+                bookingRef: { stringValue: bookingRef },
+                approved: { booleanValue: false },
+                service: { stringValue: service },
+                from: { stringValue: pickup },
+                to: { stringValue: delivery },
+                weightKg: { doubleValue: weightKg },
+                estimatedPriceKes: { integerValue: String(estimatedPriceKes) },
+                status: { stringValue: 'Pending Approval' },
+                statusDetail: { stringValue: shipmentPayload.statusDetail },
+                eta: { stringValue: shipmentPayload.eta },
+                updatedAtLabel: { stringValue: updatedAtLabel },
+                milestones: {
+                  arrayValue: {
+                    values: shipmentPayload.milestones.map((m) => ({
+                      mapValue: {
+                        fields: {
+                          label: { stringValue: m.label },
+                          location: { stringValue: m.location },
+                          time: { stringValue: m.time },
+                          done: { booleanValue: m.done },
+                        },
+                      },
+                    })),
+                  },
+                },
+              },
+            },
+            {
+              docPath: `bookings/${bookingRef}`,
+              fields: {
+                bookingRef: { stringValue: bookingRef },
+                trackingNumber: { stringValue: trackingNumber },
+                authorUid: { stringValue: authorUid },
+                name: { stringValue: name },
+                phone: { stringValue: phone },
+                service: { stringValue: service },
+                date: { stringValue: date },
+                time: { stringValue: time },
+                pickup: { stringValue: pickup },
+                delivery: { stringValue: delivery },
+                notes: { stringValue: notes },
+                estimatedPriceKes: { integerValue: String(estimatedPriceKes) },
+                status: { stringValue: 'Pending Approval' },
+              },
+            },
+          ],
+          isVerifiedAuth
+        );
+      } catch (restError) {
+        handleFirestoreError(restError, OperationType.WRITE, bookingWritePath);
+      }
+    } else {
+      handleFirestoreError(error, OperationType.WRITE, bookingWritePath);
+    }
   }
 
   const waLines = [
@@ -527,6 +716,15 @@ export async function updateQuoteAdmin(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteQuoteAdmin(quoteRef: string): Promise<void> {
+  const path = `quotes/${quoteRef}`;
+  try {
+    await deleteDoc(doc(db, 'quotes', quoteRef));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

@@ -59,7 +59,7 @@ if (missingFields.length > 0) {
     try {
       dbInstance = initializeFirestore(
         appInstance,
-        { experimentalAutoDetectLongPolling: true },
+        { experimentalForceLongPolling: true },
         firebaseConfig.firestoreDatabaseId || undefined
       );
     } catch {
@@ -97,7 +97,12 @@ export const OWNER_EMAILS = [
   'makenapendo98@gmail.com',
   'stephenwafula176@gmail.com',
   'oukojoy02@gmail.com',
-];
+] as const;
+
+export function isOwnerUserEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return OWNER_EMAILS.includes(email.trim().toLowerCase() as (typeof OWNER_EMAILS)[number]);
+}
 export function formatFirebaseAuthError(err: unknown): string {
   if (!firebaseConfigStatus.ok) {
     return (

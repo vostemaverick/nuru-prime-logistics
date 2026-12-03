@@ -31,9 +31,11 @@ service cloud.firestore {
 
     function isOwnerEmail() {
       return isVerifiedSignedIn() && request.auth.token.email in [
-        'stephenwafula176@gmail.com',
         'vostematire@gmail.com',
-        'nuruprimelogistics@gmail.com'
+        'nuruprimelogistics@gmail.com',
+        'makenapendo98@gmail.com',
+        'stephenwafula176@gmail.com',
+        'oukojoy02@gmail.com'
       ];
     }
 
