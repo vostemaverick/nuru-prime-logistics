@@ -196,7 +196,3 @@ async function testConnection() {
 
 void testConnection();
 
-export function isOwnerUserEmail(email: string | null | undefined): boolean {
-  if (!email) return false;
-  return OWNER_EMAILS.includes(email.toLowerCase().trim());
-}
