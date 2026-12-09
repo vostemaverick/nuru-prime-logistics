@@ -125,6 +125,98 @@ export function buildCustomerBookingWhatsAppUrl(b: BookingRecord): string {
   return `https://wa.me/${formatWaPhone(b.phone)}?text=${encodeURIComponent(waText)}`;
 }
 
+export function buildBusinessQuoteWhatsAppUrl(input: {
+  quoteRef?: string;
+  name?: string;
+  phone?: string;
+  service?: string;
+  from?: string;
+  to?: string;
+  notes?: string;
+  estimatedPriceKes?: number;
+}): string {
+  const name = cleanStr(input.name, 120);
+  const phone = cleanStr(input.phone, 40);
+  const service = cleanStr(input.service, 100);
+  const from = cleanStr(input.from, 120);
+  const to = cleanStr(input.to, 120);
+  const notes = cleanStr(input.notes, 600);
+  const quoteRef = cleanStr(input.quoteRef, 40);
+  const estRaw = Number(input.estimatedPriceKes);
+  const estimatedPriceKes = Number.isFinite(estRaw) && estRaw > 0 ? Math.round(estRaw) : 0;
+
+  const waLines = [
+    quoteRef
+      ? `Hi Nuru Logistics, I requested a quote (Ref: ${quoteRef}).`
+      : 'Hi Nuru Logistics, I would like to request a quote.',
+  ];
+  if (name) waLines.push(`Name: ${name}`);
+  if (phone) waLines.push(`Phone: ${phone}`);
+  if (service) waLines.push(`Service: ${service}`);
+  if (from) waLines.push(`From: ${from}`);
+  if (to) waLines.push(`To: ${to}`);
+  if (estimatedPriceKes > 0) waLines.push(`Calculator Estimate: Ksh ${estimatedPriceKes.toLocaleString()}`);
+  if (notes) waLines.push(`Details: ${notes}`);
+
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waLines.join('\n'))}`;
+}
+
+export function buildBusinessBookingWhatsAppUrl(input: {
+  bookingRef?: string;
+  trackingNumber?: string;
+  name?: string;
+  phone?: string;
+  service?: string;
+  date?: string;
+  time?: string;
+  pickup?: string;
+  delivery?: string;
+  notes?: string;
+  estimatedPriceKes?: number;
+}): string {
+  const name = cleanStr(input.name, 120);
+  const phone = cleanStr(input.phone, 40);
+  const service = cleanStr(input.service, 100);
+  const date = cleanStr(input.date, 30);
+  const time = cleanStr(input.time, 30);
+  const pickup = cleanStr(input.pickup, 160);
+  const delivery = cleanStr(input.delivery, 160);
+  const notes = cleanStr(input.notes, 500);
+  const bookingRef = cleanStr(input.bookingRef, 40);
+  const trackingNumber = cleanStr(input.trackingNumber, 40);
+  const estRaw = Number(input.estimatedPriceKes);
+  const estimatedPriceKes = Number.isFinite(estRaw) && estRaw > 0 ? Math.round(estRaw) : 0;
+
+  const waLines = [
+    bookingRef && trackingNumber
+      ? `Hi Nuru Logistics, I submitted a pickup booking for approval (Ref: ${bookingRef} | Tracking: ${trackingNumber}).`
+      : 'Hi Nuru Logistics, I would like to book a pickup.',
+  ];
+  if (name) waLines.push(`Name: ${name}`);
+  if (phone) waLines.push(`Phone: ${phone}`);
+  if (service) waLines.push(`Service: ${service}`);
+  if (date) waLines.push(`Date: ${date}`);
+  if (time) waLines.push(`Time: ${time}`);
+  if (pickup) waLines.push(`Pickup: ${pickup}`);
+  if (delivery) waLines.push(`Delivery: ${delivery}`);
+  if (estimatedPriceKes > 0) waLines.push(`Calculator Estimate: Ksh ${estimatedPriceKes.toLocaleString()}`);
+  if (notes) waLines.push(`Notes: ${notes}`);
+
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waLines.join('\n'))}`;
+}
+
+export function buildBusinessEstimateWhatsAppUrl(est: QuoteEstimate): string {
+  const waLines = [
+    'Hi Nuru Logistics, I calculated a shipping estimate on your website:',
+    `Route: ${est.from} → ${est.to} (${est.corridor})`,
+    `Weight: ${est.weightKg} KG`,
+    `Speed: ${est.speed}`,
+    `Estimated Price: Ksh ${est.estimatedPriceKes.toLocaleString()}`,
+    `Estimated Transit: ${est.eta}`,
+  ];
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waLines.join('\n'))}`;
+}
+
 /* ---------- Quote Calculator ---------- */
 const CITY_COORDS: Record<string, { lat: number; lon: number }> = {
   Nairobi: { lat: -1.2921, lon: 36.8219 },
@@ -416,20 +508,18 @@ export async function createCustomerQuote(input: {
     }
   }
 
-  const waLines = [
-    `Hi Nuru Logistics, I requested a quote (Ref: ${quoteRef}).`,
-    `Name: ${name}`,
-    `Phone: ${phone}`,
-    `Service: ${service}`,
-  ];
-  if (from) waLines.push(`From: ${from}`);
-  if (to) waLines.push(`To: ${to}`);
-  if (estimatedPriceKes > 0) waLines.push(`Calculator Estimate: Ksh ${estimatedPriceKes.toLocaleString()}`);
-  if (notes) waLines.push(`Details: ${notes}`);
-
   return {
     quoteRef,
-    whatsappUrl: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waLines.join('\n'))}`,
+    whatsappUrl: buildBusinessQuoteWhatsAppUrl({
+      quoteRef,
+      name,
+      phone,
+      service,
+      from,
+      to,
+      notes,
+      estimatedPriceKes,
+    }),
   };
 }
 
@@ -591,23 +681,22 @@ export async function createCustomerBooking(input: {
     }
   }
 
-  const waLines = [
-    `Hi Nuru Logistics, I submitted a pickup booking for approval (Ref: ${bookingRef} | Tracking: ${trackingNumber}).`,
-    `Name: ${name}`,
-    `Phone: ${phone}`,
-    `Service: ${service}`,
-    `Date: ${date}`,
-    `Time: ${time}`,
-    `Pickup: ${pickup}`,
-    `Delivery: ${delivery}`,
-  ];
-  if (estimatedPriceKes > 0) waLines.push(`Calculator Estimate: Ksh ${estimatedPriceKes.toLocaleString()}`);
-  if (notes) waLines.push(`Notes: ${notes}`);
-
   return {
     bookingRef,
     trackingNumber,
-    whatsappUrl: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waLines.join('\n'))}`,
+    whatsappUrl: buildBusinessBookingWhatsAppUrl({
+      bookingRef,
+      trackingNumber,
+      name,
+      phone,
+      service,
+      date,
+      time,
+      pickup,
+      delivery,
+      notes,
+      estimatedPriceKes,
+    }),
   };
 }
 

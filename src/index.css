@@ -68,8 +68,11 @@
   .commitment li { padding-left: 3px; color: #eef4fc; font-size: 14px; }
   form.nuru-form, .box { background: #f7f8fa; padding: 25px; border-radius: 15px; display: grid; gap: 12px; }
   .nuru-input { padding: 13px; border: 1px solid #ddd; border-radius: 10px; width: 100%; font-size: 14px; background: #fff; }
-  .nuru-btn { background: #0B2A4A; color: #fff; padding: 14px; border: none; border-radius: 30px; font-weight: bold; cursor: pointer; font-size: 14px; }
+  .nuru-btn { background: #0B2A4A; color: #fff; padding: 14px 18px; border: none; border-radius: 30px; font-weight: bold; cursor: pointer; font-size: 14px; text-align: center; }
   .nuru-btn:disabled { opacity: .65; cursor: not-allowed; }
+  .form-actions-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; align-items: stretch; }
+  .nuru-wa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #25D366; color: #fff; padding: 14px 18px; border-radius: 30px; text-decoration: none; font-weight: bold; font-size: 14px; text-align: center; transition: background .2s ease; }
+  .nuru-wa-btn:hover { background: #1ebe5d; }
   .faq-item { background: #fff; border: 1px solid #eee; padding: 18px; border-radius: 12px; margin-bottom: 12px; cursor: pointer; }
   .faq-item b { color: #0B2A4A; }
   .faq-item p { margin-top: 8px; color: #555; font-size: 14px; }
@@ -109,8 +112,10 @@
   .linked-banner { display: flex; background: #e8f1ff; border: 1px solid #bfd7ff; color: #0B2A4A; padding: 10px 14px; border-radius: 10px; font-size: 13px; justify-content: space-between; align-items: center; gap: 10px; }
   .linked-banner button { background: none; color: #0B2A4A; padding: 2px 6px; font-size: 12px; text-decoration: underline; border: none; cursor: pointer; font-weight: bold; }
   .success-box { background: #E8F5E9; padding: 18px; border-radius: 12px; text-align: center; border: 1px solid #b9e3be; }
+  .success-box.error { background: #fff4ec; border-color: #f6c7a4; }
   .success-box p { font-size: 14px; margin-top: 6px; color: #234; }
   .wa-btn { display: inline-block; margin-top: 10px; background: #25D366; color: #fff; padding: 10px 20px; border-radius: 30px; text-decoration: none; font-weight: bold; font-size: 13px; }
+  .result-actions .wa-btn { margin-top: 0; }
   footer { background: #071A2E; color: #fff; text-align: center; padding: 25px; }
   .footer-links { margin-top: 10px; font-size: 13px; }
   .footer-links button { background: none; color: #84b6ff; padding: 4px 8px; font-size: 13px; font-weight: normal; text-decoration: underline; border: none; cursor: pointer; }
@@ -176,6 +181,7 @@
   .hero-stat { min-height: 105px; padding: 14px 8px; }
   .hero-stat strong { font-size: 18px; }
   .calc-grid { grid-template-columns: 1fr; }
+  .form-actions-row { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

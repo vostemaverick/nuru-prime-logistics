@@ -3,6 +3,10 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { OperationsPortal } from './components/OperationsPortal.tsx';
 import { auth, db, firebaseConfigStatus } from './lib/firebase.ts';
 import {
+  WHATSAPP_NUMBER,
+  buildBusinessBookingWhatsAppUrl,
+  buildBusinessEstimateWhatsAppUrl,
+  buildBusinessQuoteWhatsAppUrl,
   calculateLocalEstimate,
   checkUserIsAdmin,
   createCustomerBooking,
@@ -379,6 +383,36 @@ export default function App() {
     setBookingResult(null);
     scrollToSection('booking');
   }
+
+  const liveBookingWhatsAppUrl = useMemo(
+    () =>
+      buildBusinessBookingWhatsAppUrl({
+        name: bkName,
+        phone: bkPhone,
+        service: bkService,
+        date: bkDate,
+        time: bkTime,
+        pickup: bkPickup,
+        delivery: bkDelivery,
+        notes: bkNotes,
+        estimatedPriceKes: bookingLinkedEst?.estimatedPriceKes,
+      }),
+    [bkName, bkPhone, bkService, bkDate, bkTime, bkPickup, bkDelivery, bkNotes, bookingLinkedEst]
+  );
+
+  const liveQuoteWhatsAppUrl = useMemo(
+    () =>
+      buildBusinessQuoteWhatsAppUrl({
+        name: qtName,
+        phone: qtPhone,
+        service: qtService,
+        from: qtFrom,
+        to: qtTo,
+        notes: qtNotes,
+        estimatedPriceKes: quoteLinkedEst?.estimatedPriceKes,
+      }),
+    [qtName, qtPhone, qtService, qtFrom, qtTo, qtNotes, quoteLinkedEst]
+  );
 
   const trackBadgeColors = useMemo(() => {
     if (!trackedShipment) return { border: '#FFB400', bg: '#e8f1ff', fg: '#0B2A4A' };
@@ -790,7 +824,7 @@ export default function App() {
                     <div style={{ marginTop: '12px' }}>
                       <a
                         className="wa-btn"
-                        href={`https://wa.me/254116216899?text=${encodeURIComponent(
+                        href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
                           `Hi Nuru Logistics, please share an update on shipment ${trackedShipment.trackingNumber} (${trackedShipment.from} to ${trackedShipment.to}).`
                         )}`}
                         target="_blank"
@@ -900,6 +934,14 @@ export default function App() {
                 <button type="button" className="btn-light" onClick={applyEstimateToQuote}>
                   Request Formal Quote →
                 </button>
+                <a
+                  className="wa-btn"
+                  href={buildBusinessEstimateWhatsAppUrl(calcResult)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Send Estimate via WhatsApp
+                </a>
               </div>
             </div>
           )}
@@ -992,41 +1034,46 @@ export default function App() {
             value={bkNotes}
             onChange={(e) => setBkNotes(e.target.value)}
           />
-          <button type="submit" className="nuru-btn" disabled={bookingSubmitting}>
-            {bookingSubmitting ? 'Confirming...' : 'Submit Booking Request →'}
-          </button>
+          <div className="form-actions-row">
+            <button type="submit" className="nuru-btn" disabled={bookingSubmitting}>
+              {bookingSubmitting ? 'Confirming...' : 'Submit Booking Request →'}
+            </button>
+            <a
+              className="nuru-wa-btn"
+              href={liveBookingWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              💬 Send Booking via WhatsApp
+            </a>
+          </div>
 
           {bookingResult && (
-            <div className="success-box">
+            <div className={`success-box ${bookingResult.ok ? '' : 'error'}`}>
               <b>{bookingResult.title}</b>
               <p>{bookingResult.msg}</p>
-              {bookingResult.ok && (
-                <div className="result-actions" style={{ marginTop: '12px' }}>
-                  {bookingResult.trackingNumber && (
-                    <button
-                      type="button"
-                      style={{ background: '#0B2A4A', color: '#fff' }}
-                      onClick={() => {
-                        scrollToSection('track');
-                        void runTrack(bookingResult.trackingNumber);
-                      }}
-                    >
-                      Check Tracking Status →
-                    </button>
-                  )}
-                  {bookingResult.whatsappUrl && (
-                    <a
-                      className="wa-btn"
-                      style={{ marginTop: 0 }}
-                      href={bookingResult.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Send Booking via WhatsApp
-                    </a>
-                  )}
-                </div>
-              )}
+              <div className="result-actions" style={{ marginTop: '12px' }}>
+                {bookingResult.ok && bookingResult.trackingNumber && (
+                  <button
+                    type="button"
+                    style={{ background: '#0B2A4A', color: '#fff' }}
+                    onClick={() => {
+                      scrollToSection('track');
+                      void runTrack(bookingResult.trackingNumber);
+                    }}
+                  >
+                    Check Tracking Status →
+                  </button>
+                )}
+                <a
+                  className="wa-btn"
+                  href={bookingResult.whatsappUrl || liveBookingWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Send Booking via WhatsApp
+                </a>
+              </div>
             </div>
           )}
         </form>
@@ -1111,27 +1158,34 @@ export default function App() {
             onChange={(e) => setQtNotes(e.target.value)}
             required
           />
-          <button type="submit" className="nuru-btn" disabled={quoteSubmitting}>
-            {quoteSubmitting ? 'Sending...' : 'Request Quote →'}
-          </button>
+          <div className="form-actions-row">
+            <button type="submit" className="nuru-btn" disabled={quoteSubmitting}>
+              {quoteSubmitting ? 'Sending...' : 'Request Quote →'}
+            </button>
+            <a
+              className="nuru-wa-btn"
+              href={liveQuoteWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              💬 Send Request via WhatsApp
+            </a>
+          </div>
 
           {quoteResult && (
-            <div className="success-box">
+            <div className={`success-box ${quoteResult.ok ? '' : 'error'}`}>
               <b>{quoteResult.title}</b>
               <p>{quoteResult.msg}</p>
-              {quoteResult.ok && (
-                <div className="result-actions" style={{ marginTop: '12px' }}>
-                  {quoteResult.whatsappUrl && (
-                    <a
-                      className="wa-btn"
-                      style={{ marginTop: 0 }}
-                      href={quoteResult.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      Send Quote on WhatsApp
-                    </a>
-                  )}
+              <div className="result-actions" style={{ marginTop: '12px' }}>
+                <a
+                  className="wa-btn"
+                  href={quoteResult.whatsappUrl || liveQuoteWhatsAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {quoteResult.ok ? 'Send Quote on WhatsApp' : 'Send Request via WhatsApp'}
+                </a>
+                {quoteResult.ok && (
                   <button
                     type="button"
                     style={{ background: '#0B2A4A', color: '#fff' }}
@@ -1139,8 +1193,8 @@ export default function App() {
                   >
                     Book Pickup Instead →
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           )}
         </form>
@@ -1281,7 +1335,7 @@ export default function App() {
         <br />
         <a
           className="btn"
-          href="https://wa.me/254116216899?text=Hi%20Nuru%20Logistics"
+          href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hi Nuru Logistics')}`}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -1317,7 +1371,7 @@ export default function App() {
 
       <a
         className="whatsapp"
-        href="https://wa.me/254116216899?text=Hi%20Nuru%20Logistics%2C%20I%20need%20a%20quote"
+        href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent('Hi Nuru Logistics, I need a quote')}`}
         target="_blank"
         rel="noopener noreferrer"
       >
